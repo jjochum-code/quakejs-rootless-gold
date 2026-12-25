@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<title>QuakeJS Rootless</title>
+		<title>QuakeJS Rootless Gold</title>
 		<link rel="icon" href="favicon.ico">
 		<link rel="stylesheet" href="main.css">
 		<script type="module" src="main.js"></script>
@@ -12,8 +12,11 @@
 		<canvas id="canvas"></canvas>
 		<main id="gate">
 			<h1>Quake III Arena</h1>
-			<p>This server plays the Quake III Arena demo. Its game data is id Software's, under this licence:</p>
+			<p id="about">This server plays the Quake III Arena demo. Its game data is id Software's, under this licence:</p>
 			<pre id="eula">Loading the licence…</pre>
+			<fieldset id="graphics">
+				<legend>Graphics on this device</legend>
+			</fieldset>
 			<button id="play" disabled>I agree — play</button>
 			<p id="status"></p>
 			<p id="source">
@@ -21,10 +24,11 @@
 				free software under the GNU GPL, version 2 or later. This server offers the
 				<a href="source/ioq3.tar.gz">source it was built from</a> and the
 				<a href="source/Dockerfile">build file with the changes made to it</a>; the rest is at
-				<a href="https://github.com/JackBrenn/quakejs-rootless" target="_blank" rel="noopener">github.com/JackBrenn/quakejs-rootless</a>.
+				<a href="https://github.com/jjochum-code/quakejs-rootless-gold" target="_blank" rel="noopener">github.com/jjochum-code/quakejs-rootless-gold</a>,
+				based on <a href="https://github.com/JackBrenn/quakejs-rootless" target="_blank" rel="noopener">github.com/JackBrenn/quakejs-rootless</a>.
 				The game data is id Software's and third parties', under their own terms, not the GPL.
 			</p>
-			<p id="version">QuakeJS Rootless @VERSION@</p>
+			<p id="version">QuakeJS Rootless Gold @VERSION@</p>
 		</main>
 	</body>
 </html>

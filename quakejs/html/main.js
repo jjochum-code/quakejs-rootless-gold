@@ -1,5 +1,7 @@
-// Shows the demo licence, downloads the game data, then starts the engine and
+// Shows the licence, downloads the game data, then starts the engine and
 // connects to the game server behind the address that served this page.
+// The server offers either the demo (id's installers, unpacked here) or its
+// owner's own game data (baseq3/pak0.pk3 and up, maybe Team Arena or a mod).
 import ioquake3 from './ioquake3.js';
 
 // id's installers are served intact. Each is a shell script followed by a
@@ -9,8 +11,25 @@ const INSTALLERS = [
 	{ name: 'linuxq3apoint-1.32b-3.x86.run', scriptLines: 355, paks: /^baseq3\/pak\d\.pk3$/ },
 ];
 const SOCKET_URL = location.origin.replace(/^http/, 'ws') + '/ws';
-// Where the engine keeps the player's settings (name, controls, video).
-const CONFIG_DIR = '/home/web_user/.config/Quake3/demoq3';
+// Where the engine keeps the player's settings (name, controls, video), under
+// the directory of the game being played.
+const CONFIG_ROOT = '/home/web_user/.config/Quake3/';
+
+// Graphics options each player picks for their own device. A ticked option
+// sets the cvars in "on", an unticked one those in "off"; anything not set
+// keeps the renderer's default.
+const GRAPHICS = [
+	{ id: 'detail', label: 'Full texture and model detail', ticked: true,
+		on: { r_picmip: 0, r_lodbias: -2, r_subdivisions: 2, r_ext_texture_filter_anisotropic: 1, r_ext_max_anisotropy: 8 } },
+	// The renderer turns HDR on by default, but in WebGL it draws skies black.
+	{ id: 'hdr', label: 'HDR lighting and tone mapping (skies may turn black)', ticked: false,
+		off: { r_hdr: 0, r_postProcess: 0, r_toneMap: 0, r_autoExposure: 0 } },
+	{ id: 'shadows', label: 'Sun shadows', ticked: true, off: { r_sunShadows: 0 } },
+	{ id: 'relief', label: 'Surface relief (normal maps made from the textures)', ticked: false, on: { r_genNormalMaps: 1 } },
+	{ id: 'ssao', label: 'Ambient occlusion (SSAO)', ticked: false, on: { r_ssao: 1 } },
+	{ id: 'upsample', label: 'Smoother low-resolution textures', ticked: false, on: { r_imageUpsample: 1, r_imageUpsampleMaxSize: 1024 } },
+];
+const graphics = document.getElementById('graphics');
 
 const play = document.getElementById('play');
 const status = document.getElementById('status');
@@ -42,8 +61,12 @@ function serverInfo() {
 }
 
 // Lists the files in a directory under assets/ (nginx's JSON directory index).
+// A directory the server does not have lists as empty.
 async function list(dir) {
 	const response = await fetch('assets/' + dir);
+	if (response.status === 404) {
+		return [];
+	}
 	if (!response.ok) {
 		throw new Error(`Could not list assets/${dir} (HTTP ${response.status}).`);
 	}
@@ -109,18 +132,40 @@ async function start() {
 	status.textContent = 'Contacting the game server…';
 	const info = await serverInfo();
 
-	// Paks named pakN hold the game itself and are needed up front. The others
-	// each hold one map: fetch the one being played now, and let the engine
-	// download any other from the game server if the map changes to it.
-	const listed = (await Promise.all(['', 'demoq3/', 'baseq3/'].map(list))).flat();
-	const installers = INSTALLERS.map((installer) => listed.find((file) => file.path === installer.name));
-	const paks = listed.filter((file) => /\/(pak\d+|vm)\.pk3$/.test(file.path) || file.path.endsWith(`/${info.mapname}.pk3`));
-	const data = await download([...installers, ...paks]);
+	// The server names its mod (fs_game), if it runs one.
+	const game = /^[\w-]+$/.test(info.game || '') && info.game !== 'baseq3' ? info.game : '';
+	const listed = (await Promise.all(['', 'demoq3/', 'baseq3/', 'optional/', ...(game ? [game + '/'] : [])].map(list))).flat();
+	const full = listed.some((file) => file.path === 'baseq3/pak0.pk3');
+	const choices = graphicsChoices();
+	const installers = full ? [] : INSTALLERS;
+	// With the demo, paks named pakN hold the game itself and are needed up
+	// front. The others each hold one map: fetch the one being played now, and
+	// let the engine download any other from the game server if the map changes
+	// to it. With the full game, the server is on the same network as its
+	// players: fetch all of baseq3 and the mod, which may hold any map.
+	// The optional paks the player ticked add to baseq3.
+	const paks = listed.filter((file) => full
+		? /\.pk3$/i.test(file.path) && (file.path.startsWith('baseq3/') || (game && file.path.startsWith(game + '/')) ||
+			(file.path.startsWith('optional/') && choices[file.path]))
+		: /\/(pak\d+|vm)\.pk3$/.test(file.path) || file.path.endsWith(`/${info.mapname}.pk3`));
+	const installerFiles = installers.map((installer) => listed.find((file) => file.path === installer.name));
+	const data = await download([...installerFiles, ...paks]);
 
 	status.textContent = 'Unpacking…';
-	const files = paks.map((pak, i) => ({ path: pak.path, bytes: data[INSTALLERS.length + i] }));
-	for (const [i, installer] of INSTALLERS.entries()) {
+	const files = paks.map((pak, i) => ({ path: pak.path.replace(/^optional\//, 'baseq3/'), bytes: data[installers.length + i] }));
+	for (const [i, installer] of installers.entries()) {
 		await unpack(installer, data[i], (path, bytes) => files.push({ path, bytes }));
+	}
+	const configDir = CONFIG_ROOT + (full ? game || 'baseq3' : 'demoq3');
+	// Settings from the demo and from each game are kept apart.
+	const configKey = full ? `q3config-${game || 'baseq3'}` : 'q3config';
+	// A new player starts with the settings the server suggests for this game.
+	const defaults = listed.find((file) => file.path === `${game || 'baseq3'}/q3config-default.cfg`);
+	if (full && defaults && !stored(configKey)) {
+		const response = await fetch('assets/' + defaults.path);
+		if (response.ok) {
+			stored(configKey, await response.text());
+		}
 	}
 
 	document.body.className = 'playing';
@@ -128,12 +173,14 @@ async function start() {
 		canvas: document.getElementById('canvas'),
 		arguments: [
 			// The demo's pak0 is only accepted from a demoq3 directory.
-			'+set', 'fs_basegame', 'demoq3',
+			...(full ? [] : ['+set', 'fs_basegame', 'demoq3']),
+			...(game ? ['+set', 'fs_game', game] : []),
 			// IPv4 only: the engine's UDP socket is carried over the WebSocket below.
 			'+set', 'net_enabled', '1', '+set', 'cl_allowDownload', '1',
 			// Draw at the window's size, and follow it when it changes.
 			'+set', 'r_fullscreen', '0', '+set', 'r_allowResize', '1', '+set', 'r_mode', '-1',
 			'+set', 'r_customwidth', window.innerWidth, '+set', 'r_customheight', window.innerHeight,
+			...graphicsArgs(choices),
 			'+connect', location.host,
 		].map(String),
 		// Every address the engine sends to is this one WebSocket endpoint.
@@ -147,9 +194,9 @@ async function start() {
 			// The engine has its own copy now: let go of the downloads.
 			files.length = data.length = 0;
 			// The engine's files live in memory. Keep the settings between visits.
-			module.FS.mkdirTree(CONFIG_DIR);
-			module.FS.writeFile(CONFIG_DIR + '/q3config.cfg', stored('q3config') || '');
-			window.addEventListener('pagehide', () => stored('q3config', module.FS.readFile(CONFIG_DIR + '/q3config.cfg', { encoding: 'utf8' })));
+			module.FS.mkdirTree(configDir);
+			module.FS.writeFile(configDir + '/q3config.cfg', stored(configKey) || '');
+			window.addEventListener('pagehide', () => stored(configKey, module.FS.readFile(configDir + '/q3config.cfg', { encoding: 'utf8' })));
 		}],
 		// The engine reports through stderr; none of it is an error to the browser.
 		// It has no way to tell the page that it is exiting, but it always prints
@@ -187,6 +234,51 @@ play.onclick = () => start().catch((error) => {
 	play.disabled = Boolean(engine);
 	console.error(error);
 });
+
+// The player's graphics choices, by option id or optional pak path.
+function graphicsChoices() {
+	const choices = {};
+	for (const box of graphics.querySelectorAll('input')) {
+		choices[box.name] = box.checked;
+	}
+	return choices;
+}
+
+function graphicsArgs(choices) {
+	return GRAPHICS.flatMap((option) => Object.entries((choices[option.id] ? option.on : option.off) || {})
+		.flatMap(([cvar, value]) => ['+set', cvar, value]));
+}
+
+// Adds a checkbox to the graphics options, remembered in this browser.
+function addChoice(name, label, ticked) {
+	const saved = JSON.parse(stored('graphics') || '{}');
+	const box = document.createElement('input');
+	box.type = 'checkbox';
+	box.name = name;
+	box.checked = name in saved ? saved[name] : ticked;
+	box.onchange = () => stored('graphics', JSON.stringify({ ...JSON.parse(stored('graphics') || '{}'), [name]: box.checked }));
+	const text = document.createElement('label');
+	text.append(box, ' ' + label);
+	graphics.append(text);
+}
+
+for (const option of GRAPHICS) {
+	addChoice(option.id, option.label, option.ticked);
+}
+// Optional paks the server offers, such as high-resolution textures.
+list('optional/').then((files) => {
+	for (const file of files) {
+		addChoice(file.path, `${file.path.slice('optional/'.length)} (${Math.round(file.size / 2 ** 20)} MB more to download)`, false);
+	}
+}).catch(() => {});
+
+// Say which game this server plays: the demo, or its owner's own copy.
+list('baseq3/').then((files) => {
+	if (files.some((file) => file.path === 'baseq3/pak0.pk3')) {
+		document.getElementById('about').textContent =
+			"This server plays Quake III Arena from its owner's own game data. That data is id Software's, under this licence:";
+	}
+}).catch(() => {});
 
 // Without the licence there is nothing to agree to, so no playing.
 fetch('eula.txt').then(async (response) => {
