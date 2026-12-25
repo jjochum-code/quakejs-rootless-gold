@@ -2,37 +2,108 @@
 # Runs nginx (web client, game data and WebSocket proxy on port 8080), the
 # WebSocket-to-UDP bridge and the game server side by side. If any of them
 # exits, the container exits with it.
+#
+# Two modes, chosen by what is mounted at /data:
+#   demo  nothing there: the Quake III demo and point release the image carries.
+#   full  your own game data, as /data/baseq3/pak0.pk3 to pak8.pk3, optionally
+#         with Team Arena (/data/missionpack) and mods (/data/<mod>). FS_GAME
+#         picks the mod to run; it needs full mode.
 set -euo pipefail
 
 # Until the servers run, a stop request simply ends this script. Without a
 # handler the signal would be dropped, as this is the container's first process.
 trap 'exit 143' TERM INT
 
-# Until v3 this selected the CPMA mod, which does not run on unmodified ioquake3.
-[ "${FS_GAME:-baseq3}" = baseq3 ] || { echo "FS_GAME is no longer supported: remove it" >&2; exit 1; }
+DATA=/data
+GAME=${FS_GAME:-baseq3}
+# What the web server offers under /assets/, rebuilt at every start.
+WWW=/quakejs/base/.www
+
+if [ -f "$DATA/baseq3/pak0.pk3" ]; then
+    MODE=full
+else
+    MODE=demo
+fi
+
+case "$GAME" in
+    */* | .* | '') echo "FS_GAME must be a plain directory name, not \"$GAME\"" >&2; exit 1 ;;
+esac
+if [ "$GAME" != baseq3 ]; then
+    [ "$MODE" = full ] || { echo "FS_GAME=$GAME needs your own game data at $DATA/baseq3" >&2; exit 1; }
+    [ -d "$DATA/$GAME" ] || { echo "FS_GAME=$GAME, but $DATA/$GAME does not exist" >&2; exit 1; }
+fi
 
 # Gather all game data in one directory tree, as the web client does: links to
-# the paks in the image, and the paks out of id's installers, which the image
+# the paks, and in demo mode the paks out of id's installers, which the image
 # carries intact. The server also keeps its own files here.
 cd /quakejs/base
-cp -rsf /srv/www/assets/*/ .
-tail -n +165 /srv/www/assets/linuxq3ademo-1.11-6.x86.gz.sh |
-    tar -xzf - --warning=no-alone-zero-block demoq3/pak0.pk3
-tail -n +356 /srv/www/assets/linuxq3apoint-1.32b-3.x86.run | tar -xzf - --wildcards 'baseq3/pak?.pk3'
+rm -rf "$WWW"
+mkdir -p "$WWW"
+if [ "$MODE" = demo ]; then
+    cp -rsf /srv/www/assets/*/ .
+    tail -n +165 /srv/www/assets/linuxq3ademo-1.11-6.x86.gz.sh |
+        tar -xzf - --warning=no-alone-zero-block demoq3/pak0.pk3
+    tail -n +356 /srv/www/assets/linuxq3apoint-1.32b-3.x86.run | tar -xzf - --wildcards 'baseq3/pak?.pk3'
+    ln -s /srv/www/assets "$WWW/assets"
+else
+    # Every directory under /data with paks in it is a game directory: offer
+    # its paks, and nothing else from it, to the web client and the server.
+    # /data/optional is not a game directory: its paks add to baseq3 (high-
+    # resolution textures, say), and each player chooses whether to load them.
+    # The server has them too, so that pure servers let players use them.
+    mkdir "$WWW/assets"
+    for dir in "$DATA"/*/; do
+        name=$(basename "$dir")
+        case "$name" in .*) continue ;; esac
+        if [ "$name" = optional ]; then
+            mkdir -p baseq3 "$WWW/assets/optional"
+            find "$dir" -maxdepth 1 -type f -iname '*.pk3' -exec ln -sf {} baseq3/ \; \
+                -exec ln -sf {} "$WWW/assets/optional/" \;
+            continue
+        fi
+        paks=$(find "$dir" -maxdepth 1 -type f -iname '*.pk3' | sort)
+        [ -n "$paks" ] || continue
+        mkdir -p "$name" "$WWW/assets/$name"
+        while IFS= read -r pak; do
+            ln -sf "$pak" "$name/"
+            ln -sf "$pak" "$WWW/assets/$name/"
+        done <<< "$paks"
+        # Some mods read settings files of their own from their directory
+        # (Bid For Power's bfp_server.cfg, say). Only the server gets those.
+        find "$dir" -maxdepth 1 -type f -iname '*.cfg' ! -name q3config-default.cfg -exec ln -sf {} "$name/" \;
+        # The settings new players of this game start with: a mod may kick
+        # players who do not use one of its own player models, for one.
+        if [ -f "$dir/q3config-default.cfg" ]; then
+            ln -sf "$dir/q3config-default.cfg" "$WWW/assets/$name/"
+        fi
+    done
+    echo "Full game data from $DATA: $(cd "$WWW/assets" && echo */ | tr -d /)"
+fi
 
 # The server looks for its settings among the game data: the image's
-# server.cfg, or one mounted over it.
-ln -sf /etc/quakejs/server.cfg baseq3/
+# server.cfg, or one mounted over it. A mod can have its own, named after it.
+cfg=/etc/quakejs/server.cfg
+[ -f "/etc/quakejs/$GAME.cfg" ] && cfg=/etc/quakejs/$GAME.cfg
+mkdir -p "$GAME"
+ln -sf "$cfg" "$GAME/server.cfg"
+echo "Mode: $MODE, game: $GAME, settings: $cfg"
+
+game_args=()
+if [ "$MODE" = demo ]; then
+    # The demo's pak0.pk3 is only accepted from a demoq3 directory (fs_basegame).
+    game_args=(+set fs_basegame demoq3)
+elif [ "$GAME" != baseq3 ]; then
+    game_args=(+set fs_game "$GAME")
+fi
 
 trap 'kill -TERM $(jobs -p) 2>/dev/null || true' TERM INT
 
 nginx -g 'daemon off;' &
 node /quakejs/bridge.js &
-# The demo's pak0.pk3 is only accepted from a demoq3 directory (fs_basegame).
 # The game's log goes to standard output already, so it needs no log file.
 ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log '""' \
     +set fs_basepath /quakejs/base +set fs_homepath /quakejs/base \
-    +set fs_basegame demoq3 +exec server.cfg &
+    "${game_args[@]}" +exec server.cfg &
 
 status=0
 wait -n || status=$?
