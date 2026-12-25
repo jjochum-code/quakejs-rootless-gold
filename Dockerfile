@@ -1,4 +1,12 @@
-# The dhi.io base images are Docker Hardened Images: log in to dhi.io before building.
+# Base images. The defaults are the official Debian and Node.js images, which
+# need no login. To build on Docker Hardened Images instead, log in to dhi.io
+# and pass all three, for example:
+#   --build-arg BUILD_IMAGE=dhi.io/debian-base:trixie-debian13-dev
+#   --build-arg NODE_IMAGE=dhi.io/node:24-debian13-dev
+#   --build-arg RUNTIME_IMAGE=dhi.io/debian-base:trixie-debian13
+ARG BUILD_IMAGE=docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+ARG NODE_IMAGE=docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
+ARG RUNTIME_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # The engine is built from this ioquake3 commit, with the four small changes
 # made in the web and native stages below. To update, change the commit and
@@ -35,15 +43,15 @@ RUN mkdir /ioq3 && tar -xzf /tmp/ioq3.tar.gz -C /ioq3 --strip-components=1 && \
     cmake --build /build -j "$(nproc)" && \
     cd /build/Release/baseq3 && python3 -m zipfile -c /build/vm.pk3 vm/
 
-# nginx-light, and the game server compiled for Linux. The base image lacks the
-# adm and www-data accounts and the update-rc.d tool that the nginx packages'
-# install scripts expect.
-FROM dhi.io/debian-base:trixie-debian13-dev@sha256:c821d6a33d76d26c844209ba38b2e014b8a48224f1511d573639c48f47186d6e AS native
+# nginx-light, and the game server compiled for Linux. Some base images (DHI)
+# lack the adm and www-data accounts and the update-rc.d tool that the nginx
+# packages' install scripts expect.
+FROM ${BUILD_IMAGE} AS native
 
 ARG DEBIAN_FRONTEND=noninteractive
-RUN echo 'adm:x:4:' >> /etc/group && \
-    echo 'www-data:x:33:' >> /etc/group && \
-    echo 'www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin' >> /etc/passwd && \
+RUN { grep -q '^adm:' /etc/group || echo 'adm:x:4:' >> /etc/group; } && \
+    { grep -q '^www-data:' /etc/group || echo 'www-data:x:33:' >> /etc/group; } && \
+    { grep -q '^www-data:' /etc/passwd || echo 'www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin' >> /etc/passwd; } && \
     apt-get update && \
     apt-get upgrade -y -o Dpkg::Options::="--force-confnew" && \
     apt-get install -y --no-install-recommends init-system-helpers nginx-light gcc libc6-dev cmake make && \
@@ -71,6 +79,12 @@ RUN mkdir /ioq3 && tar -xzf /tmp/ioq3.tar.gz -C /ioq3 --strip-components=1 && \
         -DBUILD_RENDERER_GL2=OFF -DBUILD_GAME_LIBRARIES=OFF -DBUILD_GAME_QVMS=OFF && \
     cmake --build /build -j "$(nproc)"
 
+# The shared libraries nginx and the game server need beyond the C library,
+# whichever base image built them: the final image may not have them.
+RUN mkdir /libs && ldd /usr/sbin/nginx /build/Release/ioq3ded | \
+    awk '$3 ~ /^\// { print $3 }' | grep -Ev '/(libc\.so|libm\.so|ld-linux)' | sort -u | \
+    xargs -r cp -L -t /libs/ && ls /libs
+
 # The licence the web client shows comes out of the demo installer itself.
 COPY include/assets/linuxq3ademo-1.11-6.x86.gz.sh /tmp/
 RUN tail -n +165 /tmp/linuxq3ademo-1.11-6.x86.gz.sh | tar -xzO Help/Q3A_EULA.txt | \
@@ -83,7 +97,13 @@ RUN tail -n +165 /tmp/linuxq3ademo-1.11-6.x86.gz.sh | tar -xzO Help/Q3A_EULA.txt
 # whether a file changed by its time and size, so each served file gets a time
 # taken from its content: a new image then only makes players download again
 # what really changed.
-FROM dhi.io/node:24-debian13-dev@sha256:b9990c7e1497a64a023bd19e879fe7b7756b6677e96519187d391c528223d6e6 AS node
+FROM ${NODE_IMAGE} AS node
+
+# Node.js itself and the libraries it needs beyond the C library, wherever the
+# base image keeps them.
+RUN cp "$(command -v node)" /node && mkdir /node-libs && ldd /node | \
+    awk '$3 ~ /^\// { print $3 }' | grep -Ev '/(libc\.so|libm\.so|ld-linux)' | sort -u | \
+    xargs -r cp -L -t /node-libs/
 
 WORKDIR /quakejs
 COPY quakejs/package.json quakejs/package-lock.json ./
@@ -111,12 +131,12 @@ RUN mkdir base && \
     chmod -R u=rwX,go=rX /quakejs /srv/www /etc/quakejs /usr/share/doc/quakejs-rootless && \
     find /srv/www -type f -exec sh -c 'touch -d "@$((0x$(sha256sum "$1" | cut -c1-7)))" "$1"' _ {} \;
 
-FROM dhi.io/debian-base:trixie-debian13@sha256:f25b24692a733466451dfb1a39af9bba2c665b5763d3f055d46530ca8f324ccf
+FROM ${RUNTIME_IMAGE}
 
-COPY --from=node /usr/bin/node /usr/bin/node
-COPY --from=node /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/lib/x86_64-linux-gnu/
+COPY --from=node /node /usr/bin/node
+COPY --from=node /node-libs/ /usr/lib/x86_64-linux-gnu/
 COPY --from=native /usr/sbin/nginx /usr/sbin/nginx
-COPY --from=native /usr/lib/x86_64-linux-gnu/libpcre2-8.so.0 /usr/lib/x86_64-linux-gnu/libcrypt.so.1 /usr/lib/x86_64-linux-gnu/
+COPY --from=native /libs/ /usr/lib/x86_64-linux-gnu/
 COPY --from=native /etc/nginx/mime.types /etc/nginx/mime.types
 COPY --from=native /build/Release/ioq3ded /usr/bin/ioq3ded
 
