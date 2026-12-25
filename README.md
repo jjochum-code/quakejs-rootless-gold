@@ -1,7 +1,29 @@
-# QuakeJS Rootless
+# QuakeJS Rootless Gold
 
-Multiplayer Quake III Arena in the browser, served from one rootless container.
-A fork of [treyyoder/quakejs-docker](https://github.com/treyyoder/quakejs-docker).
+Multiplayer Quake III Arena in the browser, served from one rootless container,
+made for LAN parties with your own copy of the full game.
+A fork of [JackBrenn/quakejs-rootless](https://github.com/JackBrenn/quakejs-rootless),
+which started from [treyyoder/quakejs-docker](https://github.com/treyyoder/quakejs-docker).
+
+## What Gold adds
+
+- **Your own full game**: mount the `baseq3` folder of your Quake III Arena
+  copy at `/data` and players get the full game instead of the demo. Without
+  `/data` the container runs the demo exactly as upstream does.
+- **Mods**: put a mod folder next to `baseq3` and start with `FS_GAME=<folder>`.
+  Each mod gets its own server settings (`/etc/quakejs/<folder>.cfg`) and its
+  own player settings in the browser.
+- **Optional packs**: each `.pk3` in `/data/optional/`, such as a texture pack,
+  shows up on the join page as a checkbox, with its download size.
+- **Graphics checkboxes** on the join page, kept per device: more detail
+  (sharper textures, rounder curves, anisotropic filtering), sun shadows, HDR
+  lighting, relief from generated normal maps, ambient occlusion and texture
+  upscaling.
+- **Base images** are the official Debian 13 and Node.js 24 images by default,
+  pinned by digest, so no registry login is needed to build. The hardened
+  dhi.io images still work as build arguments.
+- The browser client may grow its memory up to 2 GB, which large maps and
+  texture packs need.
 
 - [ioquake3](https://ioquake3.org) built from source: the browser client as
   WebAssembly, the game server as a native Linux program
@@ -11,18 +33,51 @@ A fork of [treyyoder/quakejs-docker](https://github.com/treyyoder/quakejs-docker
 
 ## Run
 
-Images are published to GHCR and can be pulled anonymously:
+Gold publishes no image yet; build it (see [Build](#build)) or let compose do it:
 
 ```bash
-podman run -d --name quakejs -p 8080:8080 ghcr.io/jackbrenn/quakejs-rootless:latest
+docker compose up -d --build
 ```
 
-Then open <http://localhost:8080>. `docker run` takes the same arguments, and
-`docker compose up -d` uses this repository's [`docker-compose.yml`](docker-compose.yml).
+Then open <http://localhost:8080>. Without game data this is the demo; see
+[Your own game data](#your-own-game-data) for the full game and mods.
 
 Players need a browser with WebGL 2; it is tested in Firefox and in
 Chromium-based browsers. The first visit downloads about 95 MB of game data,
 which the browser keeps for later visits, along with the player's settings.
+
+## Your own game data
+
+Nothing of the retail game is in this repository or the image. Bring your own:
+
+```
+/data/
+├── baseq3/              pak0.pk3 … pak8.pk3 from your copy (1.32 point release)
+├── optional/            extra .pk3 files players may tick, e.g. a texture pack
+└── <mod>/               a mod's .pk3 files, its server .cfg files, and
+                         optionally q3config-default.cfg with the player
+                         settings a first visit starts with
+```
+
+```bash
+docker run -d --name quakejs -p 8080:8080 \
+  -v /path/to/quake3:/data:ro \
+  -v /path/to/config:/etc/quakejs:ro \
+  -e FS_GAME=baseq3 \
+  quakejs-rootless-gold
+```
+
+- `/etc/quakejs/server.cfg` holds the server settings; `/etc/quakejs/<mod>.cfg`
+  replaces it when that mod runs. Set `sv_pure` before the line that starts
+  the first map.
+- The game server sends every `.pk3` it uses to the browser, so only serve
+  the game to the people at your LAN party: keep the port off the internet.
+- Mods need to be built for the 1.32 game code. Very old mods (Q3 1.17 era)
+  crash the server or show a "Client/Server game mismatch".
+
+Tested mods: [Bid For Power](https://www.moddb.com/mods/bid-for-power) works,
+with a `q3config-default.cfg` that sets a BFP player model (BFP kicks players
+who join as `sarge`).
 
 ## Kubernetes (Helm)
 
@@ -70,8 +125,8 @@ game data into an `emptyDir` when it starts.
 v3 replaces the QuakeJS engine with ioquake3 built from source. For an
 existing deployment:
 
-- **CPMA mode is gone.** Remove `FS_GAME` (the container stops if it is set to
-  anything but `baseq3`) and the Helm value `quake.fsGame`.
+- **CPMA mode is gone.** Remove `FS_GAME` and the Helm value `quake.fsGame`,
+  unless you run a mod from your own game data (see above).
 - **The WebSocket path is `/ws`**, not `/`. A reverse proxy that upgrades
   connections only on `/` needs adjusting.
 - **`server.cfg` belongs at `/etc/quakejs/server.cfg`.** One mounted at
@@ -83,15 +138,18 @@ existing deployment:
 
 ## Build
 
-Pulling the hardened base images needs a dhi.io login (free with a Docker Hub
-account). The commands are the same with `docker`. The build compiles ioquake3
-from the commit pinned at the top of the [`Dockerfile`](Dockerfile); to move to
-a newer one, change that commit and its checksum.
+The build uses the official Debian and Node.js images and needs no login. The
+commands are the same with `docker`. The build compiles ioquake3 from the
+commit pinned at the top of the [`Dockerfile`](Dockerfile); to move to a newer
+one, change that commit and its checksum.
 
 ```bash
-podman login dhi.io
-podman build -t quakejs-rootless .
+podman build -t quakejs-rootless-gold .
 ```
+
+To build on the hardened dhi.io images instead (free login with a Docker Hub
+account), pass them as `BUILD_IMAGE`, `NODE_IMAGE` and `RUNTIME_IMAGE`; the
+top of the `Dockerfile` shows how.
 
 The page that asks players to accept the licence shows the image's version:
 the release number in a published image, and `dev` in your own build unless
@@ -105,7 +163,7 @@ The project as distributed, images included, is a combined work under the GNU
 GPL, version 2 or later ([`COPYING`](COPYING)). The packaging in this
 repository is also available under MIT; [`LICENSE.MIT`](LICENSE.MIT) lists the
 files it covers. The engine in the image is ioquake3, compiled from the commit
-pinned in the [`Dockerfile`](Dockerfile) with the four small changes made
+pinned in the [`Dockerfile`](Dockerfile) with the five small changes made
 there: that commit of [ioquake/ioq3](https://github.com/ioquake/ioq3), with
 those changes, is its corresponding source. Every image carries that source
 archive and the `Dockerfile`, and serves them under `/source/`.

@@ -1,7 +1,15 @@
 services:
   quakejs:
     container_name: quakejs
-    image: ghcr.io/jackbrenn/quakejs-rootless:latest
+    build: .
+    image: quakejs-rootless-gold
     ports:
       - '8080:8080'
+    environment:
+      # A folder next to baseq3 in your game data, to run a mod.
+      FS_GAME: ${FS_GAME:-baseq3}
+    # volumes:
+      # Your own Quake III Arena data; leave these out to run the demo.
+      # - /path/to/quake3:/data:ro
+      # - ./config:/etc/quakejs:ro
     restart: unless-stopped
