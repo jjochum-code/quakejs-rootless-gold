@@ -8,7 +8,7 @@ ARG BUILD_IMAGE=docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de
 ARG NODE_IMAGE=docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 ARG RUNTIME_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
-# The engine is built from this ioquake3 commit, with the four small changes
+# The engine is built from this ioquake3 commit, with the five small changes
 # made in the web and native stages below. To update, change the commit and
 # the checksum of its source archive together.
 ARG IOQ3_COMMIT=52088b9eae247d8e321c8dc1fb49a879652854f9
@@ -23,8 +23,8 @@ ADD --checksum=sha256:865d50e632a4d30366c465da96cfcf9067fe2d2abca6496f51b0001973
 # inside the demo's pak0.pk3. Nothing else from this image ships.
 FROM docker.io/emscripten/emsdk:7.0.5@sha256:a6f0feee5de8397aeec44ca9c01010e04b51dab9e78ac913db5f7a58750e99da AS web
 
-# Two changes to the client, both for Chromium-based browsers. The build
-# fails if either no longer applies.
+# Three changes to the client. The build fails if any no longer applies.
+# The first two are for Chromium-based browsers.
 # 1. It compiles its WebGL shaders at medium float precision, which those
 #    browsers pass on to the graphics driver. Distant surfaces then flicker
 #    through each other, and per-pixel lighting turns surfaces white. High
@@ -32,8 +32,13 @@ FROM docker.io/emscripten/emsdk:7.0.5@sha256:a6f0feee5de8397aeec44ca9c01010e04b5
 # 2. It re-allocates its dynamic vertex and index buffers before every draw.
 #    In those browsers some draws then come out missing or garbled for a
 #    frame: walls, models and HUD elements flicker.
+# 3. Its memory is fixed at 256 MB, enough for the demo but not for the full
+#    game with high-resolution textures. It may now grow up to 2 GB.
 COPY --from=source /ioq3.tar.gz /tmp/
 RUN mkdir /ioq3 && tar -xzf /tmp/ioq3.tar.gz -C /ioq3 --strip-components=1 && \
+    [ "$(grep -c -- '-sTOTAL_MEMORY=256MB' /ioq3/cmake/platforms/emscripten.cmake)" = 1 ] && \
+    sed -i 's/-sTOTAL_MEMORY=256MB/-sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2GB/' \
+        /ioq3/cmake/platforms/emscripten.cmake && \
     cd /ioq3/code/renderergl2 && \
     [ "$(grep -c 'precision mediump float;' tr_glsl.c)" = 2 ] && \
     sed -i 's/precision mediump float;/precision highp float;/' tr_glsl.c && \
