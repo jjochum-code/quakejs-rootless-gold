@@ -6,8 +6,9 @@
 # Two modes, chosen by what is mounted at /data:
 #   demo  nothing there: the Quake III demo and point release the image carries.
 #   full  your own game data, as /data/baseq3/pak0.pk3 to pak8.pk3, optionally
-#         with Team Arena (/data/missionpack) and mods (/data/<mod>). FS_GAME
-#         picks the mod to run; it needs full mode.
+#         with Team Arena (/data/missionpack) and mods (/data/<mod>).
+# FS_GAME picks the mod to run. Mods that come with the image (goliath) run in
+# both modes; others need full mode. A mod in /data replaces the image's own.
 set -euo pipefail
 
 # Until the servers run, a stop request simply ends this script. Without a
@@ -18,6 +19,15 @@ DATA=/data
 GAME=${FS_GAME:-baseq3}
 # What the web server offers under /assets/, rebuilt at every start.
 WWW=/quakejs/base/.www
+# Mods the image carries, next to the demo's game data.
+BUILTIN=/srv/www/assets
+BUILTIN_MODS=(goliath)
+
+builtin() {
+    local mod
+    for mod in "${BUILTIN_MODS[@]}"; do [ "$mod" = "$1" ] && return 0; done
+    return 1
+}
 
 if [ -f "$DATA/baseq3/pak0.pk3" ]; then
     MODE=full
@@ -28,7 +38,7 @@ fi
 case "$GAME" in
     */* | .* | '') echo "FS_GAME must be a plain directory name, not \"$GAME\"" >&2; exit 1 ;;
 esac
-if [ "$GAME" != baseq3 ]; then
+if [ "$GAME" != baseq3 ] && ! builtin "$GAME"; then
     [ "$MODE" = full ] || { echo "FS_GAME=$GAME needs your own game data at $DATA/baseq3" >&2; exit 1; }
     [ -d "$DATA/$GAME" ] || { echo "FS_GAME=$GAME, but $DATA/$GAME does not exist" >&2; exit 1; }
 fi
@@ -77,6 +87,15 @@ else
             ln -sf "$dir/q3config-default.cfg" "$WWW/assets/$name/"
         fi
     done
+    # The image's own mods, unless /data has its own of the same name.
+    for mod in "${BUILTIN_MODS[@]}"; do
+        [ -d "$DATA/$mod" ] && continue
+        mkdir -p "$mod" "$WWW/assets/$mod"
+        for pak in "$BUILTIN/$mod"/*.pk3; do
+            ln -sf "$pak" "$mod/"
+            ln -sf "$pak" "$WWW/assets/$mod/"
+        done
+    done
     echo "Full game data from $DATA: $(cd "$WWW/assets" && echo */ | tr -d /)"
 fi
 
@@ -92,8 +111,9 @@ game_args=()
 if [ "$MODE" = demo ]; then
     # The demo's pak0.pk3 is only accepted from a demoq3 directory (fs_basegame).
     game_args=(+set fs_basegame demoq3)
-elif [ "$GAME" != baseq3 ]; then
-    game_args=(+set fs_game "$GAME")
+fi
+if [ "$GAME" != baseq3 ]; then
+    game_args+=(+set fs_game "$GAME")
 fi
 
 trap 'kill -TERM $(jobs -p) 2>/dev/null || true' TERM INT

@@ -13,10 +13,40 @@ ARG RUNTIME_IMAGE=docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02f
 # the checksum of its source archive together.
 ARG IOQ3_COMMIT=52088b9eae247d8e321c8dc1fb49a879652854f9
 
+# The Goliath mode that comes with the image, from this commit of
+# github.com/jjochum-code/q3-goliath. Change commit and checksum together.
+ARG GOLIATH_COMMIT=2e3700985976240235a4f8b19342c12b6be03978
+
 FROM scratch AS source
 ARG IOQ3_COMMIT
 ADD --checksum=sha256:865d50e632a4d30366c465da96cfcf9067fe2d2abca6496f51b000197378bf85 \
     https://github.com/ioquake/ioq3/archive/${IOQ3_COMMIT}.tar.gz /ioq3.tar.gz
+
+FROM scratch AS goliath-source
+ARG GOLIATH_COMMIT
+ADD --checksum=sha256:55ee301e09c22cbd27a81ad55852529555573d76821dc0b26a6fcbc5e17d119e \
+    https://github.com/jjochum-code/q3-goliath/archive/${GOLIATH_COMMIT}.tar.gz /q3-goliath.tar.gz
+
+# The Goliath mode: its patch to ioquake3's game code, compiled to QVMs, which
+# run on every platform, and packed with its shader into goliath.pk3.
+FROM ${BUILD_IMAGE} AS goliath
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends gcc libc6-dev cmake make patch python3 && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=source /ioq3.tar.gz /tmp/
+COPY --from=goliath-source /q3-goliath.tar.gz /tmp/
+RUN mkdir /ioq3 /goliath && \
+    tar -xzf /tmp/ioq3.tar.gz -C /ioq3 --strip-components=1 && \
+    tar -xzf /tmp/q3-goliath.tar.gz -C /goliath --strip-components=1 && \
+    patch -d /ioq3 -p1 --forward < /goliath/goliath.patch && \
+    cmake -S /ioq3 -B /build -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SERVER=OFF -DBUILD_CLIENT=OFF -DBUILD_GAME_LIBRARIES=OFF \
+        -DBUILD_RENDERER_GL1=OFF -DBUILD_RENDERER_GL2=OFF && \
+    cmake --build /build -j "$(nproc)" && \
+    mkdir -p /pk3/vm && cp -r /goliath/pk3/scripts /pk3/ && \
+    cp /build/Release/baseq3/vm/qagame.qvm /build/Release/baseq3/vm/cgame.qvm /pk3/vm/ && \
+    cd /pk3 && python3 -m zipfile -c /goliath.pk3 vm scripts
 
 # The browser client, as WebAssembly, and the game code (QVMs) that client and
 # server both run. The QVMs go in a pk3 named to outrank the incompatible ones
@@ -118,12 +148,14 @@ COPY quakejs/html/ /srv/www/
 COPY include/assets/ /srv/www/assets/
 COPY --from=web /build/Release/ioquake3.js /build/Release/ioquake3.wasm /srv/www/
 COPY --from=web /build/vm.pk3 /srv/www/assets/demoq3/
+COPY --from=goliath /goliath.pk3 /srv/www/assets/goliath/
 COPY --from=native /eula.txt /srv/www/
 # The GPL asks that the engine's source accompany it: every copy of this image
 # serves the source it was built from, and this file, which holds the changes.
 COPY --from=source /ioq3.tar.gz /srv/www/source/
+COPY --from=goliath-source /q3-goliath.tar.gz /srv/www/source/
 COPY Dockerfile /srv/www/source/
-COPY server.cfg /etc/quakejs/
+COPY server.cfg goliath.cfg /etc/quakejs/
 COPY COPYING LICENSE.MIT /usr/share/doc/quakejs-rootless/
 # The page that asks players to accept the licence shows which release it is.
 # The release workflow passes the version; any other build shows "dev". The

@@ -147,7 +147,8 @@ async function start() {
 	const paks = listed.filter((file) => full
 		? /\.pk3$/i.test(file.path) && (file.path.startsWith('baseq3/') || (game && file.path.startsWith(game + '/')) ||
 			(file.path.startsWith('optional/') && choices[file.path]))
-		: /\/(pak\d+|vm)\.pk3$/.test(file.path) || file.path.endsWith(`/${info.mapname}.pk3`));
+		: /\/(pak\d+|vm)\.pk3$/.test(file.path) || file.path.endsWith(`/${info.mapname}.pk3`) ||
+			(game && file.path.startsWith(game + '/') && /\.pk3$/i.test(file.path)));
 	const installerFiles = installers.map((installer) => listed.find((file) => file.path === installer.name));
 	const data = await download([...installerFiles, ...paks]);
 
@@ -156,12 +157,12 @@ async function start() {
 	for (const [i, installer] of installers.entries()) {
 		await unpack(installer, data[i], (path, bytes) => files.push({ path, bytes }));
 	}
-	const configDir = CONFIG_ROOT + (full ? game || 'baseq3' : 'demoq3');
+	const configDir = CONFIG_ROOT + (game || (full ? 'baseq3' : 'demoq3'));
 	// Settings from the demo and from each game are kept apart.
-	const configKey = full ? `q3config-${game || 'baseq3'}` : 'q3config';
+	const configKey = game ? `q3config-${game}` : full ? 'q3config-baseq3' : 'q3config';
 	// A new player starts with the settings the server suggests for this game.
 	const defaults = listed.find((file) => file.path === `${game || 'baseq3'}/q3config-default.cfg`);
-	if (full && defaults && !stored(configKey)) {
+	if ((full || game) && defaults && !stored(configKey)) {
 		const response = await fetch('assets/' + defaults.path);
 		if (response.ok) {
 			stored(configKey, await response.text());
