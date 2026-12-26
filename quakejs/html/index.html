@@ -17,8 +17,12 @@
 			<fieldset id="graphics">
 				<legend>Graphics on this device</legend>
 			</fieldset>
-			<button id="play" disabled>I agree — play</button>
+			<div id="buttons">
+				<button id="play" disabled>I agree — play</button>
+				<button id="prefetch" class="quiet" disabled>I agree — only download, play later</button>
+			</div>
 			<p id="status"></p>
+			<p id="kept" hidden>This browser keeps game data for next time. <button id="forget" class="link">Delete it</button></p>
 			<p id="source">
 				The engine is <a href="https://ioquake3.org" target="_blank" rel="noopener">ioquake3</a>,
 				free software under the GNU GPL, version 2 or later. This server offers the

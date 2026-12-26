@@ -72,37 +72,106 @@ async function list(dir) {
 	}
 	return (await response.json())
 		.filter((entry) => entry.type === 'file')
-		.map((entry) => ({ path: dir + entry.name, size: entry.size }));
+		.map((entry) => ({ path: dir + entry.name, size: entry.size, mtime: entry.mtime }));
 }
 
-// Downloads files into memory one after another, reporting progress across all of them.
-async function download(files) {
+// Game data this browser keeps between visits, in IndexedDB (the Cache API
+// needs HTTPS, which a LAN server rarely has). Each file is kept with the size
+// and time the server listed; when either changes, it is downloaded again.
+// Without storage (a private window, a full disk) everything still works, it
+// is only downloaded every time.
+const STORE = 'paks';
+let database;
+function openStore() {
+	database ??= new Promise((resolve) => {
+		try {
+			const request = indexedDB.open('quakejs-gold', 1);
+			request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = request.onblocked = () => resolve(null);
+		} catch {
+			resolve(null);
+		}
+	});
+	return database;
+}
+
+async function storeRequest(mode, act) {
+	const db = await openStore();
+	if (!db) {
+		return undefined;
+	}
+	return new Promise((resolve) => {
+		try {
+			const request = act(db.transaction(STORE, mode).objectStore(STORE));
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = (event) => {
+				event.preventDefault();
+				resolve(undefined);
+			};
+		} catch {
+			resolve(undefined);
+		}
+	});
+}
+
+const kept = (file) => storeRequest('readonly', (store) => store.get(file.path))
+	.then((entry) => entry && entry.size === file.size && entry.mtime === file.mtime ? entry.blob : null);
+const keep = (file, blob) => storeRequest('readwrite', (store) => store.put({ size: file.size, mtime: file.mtime, blob }, file.path));
+
+// How much game data this browser keeps.
+async function keptSize() {
+	const entries = await storeRequest('readonly', (store) => store.getAll());
+	return (entries || []).reduce((sum, entry) => sum + entry.size, 0);
+}
+
+// Gets files one after another, from this browser's storage if it has the
+// same file, or else from the server, reporting progress across all of them.
+// Returns their contents, or with keepOnly just stores them for next time.
+async function download(files, keepOnly = false) {
 	const total = files.reduce((sum, file) => sum + file.size, 0);
 	const downloads = [];
-	let received = 0;
+	let done = 0;
+	let fetched = 0;
+	const report = () => {
+		status.textContent = `Getting game data: ${Math.round(done / 2 ** 20)} of ${Math.round(total / 2 ** 20)} MB` +
+			(done > fetched ? ` (${Math.round((done - fetched) / 2 ** 20)} MB already in this browser)` : '');
+	};
 	for (const file of files) {
-		const response = await fetch('assets/' + file.path);
-		if (!response.ok) {
-			throw new Error(`Could not download ${file.path} (HTTP ${response.status}).`);
-		}
-		const data = new Uint8Array(file.size);
-		const reader = response.body.getReader();
-		let at = 0;
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) {
-				break;
+		let blob = await kept(file);
+		if (blob) {
+			done += file.size;
+			report();
+		} else {
+			const response = await fetch('assets/' + file.path);
+			if (!response.ok) {
+				throw new Error(`Could not download ${file.path} (HTTP ${response.status}).`);
 			}
-			data.set(value, at);
-			at += value.length;
-			received += value.length;
-			status.textContent = `Downloading game data: ${Math.round(received / 2 ** 20)} of ${Math.round(total / 2 ** 20)} MB`;
+			const chunks = [];
+			let at = 0;
+			const reader = response.body.getReader();
+			for (;;) {
+				const { done: end, value } = await reader.read();
+				if (end) {
+					break;
+				}
+				chunks.push(value);
+				at += value.length;
+				done += value.length;
+				fetched += value.length;
+				report();
+			}
+			// The size came from the listing; the file may have been replaced since.
+			if (at !== file.size) {
+				throw new Error(`${file.path} is not the size the server listed.`);
+			}
+			blob = new Blob(chunks);
+			chunks.length = 0;
+			await keep(file, blob);
 		}
-		// The size came from the listing; the file may have been replaced since.
-		if (at !== file.size) {
-			throw new Error(`${file.path} is not the size the server listed.`);
+		if (!keepOnly) {
+			downloads.push(new Uint8Array(await blob.arrayBuffer()));
 		}
-		downloads.push(data);
 	}
 	return downloads;
 }
@@ -127,8 +196,9 @@ async function unpack(installer, bytes, write) {
 	}
 }
 
-async function start() {
-	play.disabled = true;
+// What this browser needs to play on the server now: its game, the listing,
+// the installers or paks to get.
+async function plan() {
 	status.textContent = 'Contacting the game server…';
 	const info = await serverInfo();
 
@@ -150,7 +220,25 @@ async function start() {
 		: /\/(pak\d+|vm)\.pk3$/.test(file.path) || file.path.endsWith(`/${info.mapname}.pk3`) ||
 			(game && file.path.startsWith(game + '/') && /\.pk3$/i.test(file.path)));
 	const installerFiles = installers.map((installer) => listed.find((file) => file.path === installer.name));
-	const data = await download([...installerFiles, ...paks]);
+	return { info, game, listed, full, choices, installers, paks, files: [...installerFiles, ...paks] };
+}
+
+// Gets the game data and keeps it in this browser, to play later without the wait.
+async function prefetch() {
+	play.disabled = prefetchButton.disabled = true;
+	try {
+		await download((await plan()).files, true);
+		status.textContent = 'The game data is in this browser now. Playing starts at once.';
+	} finally {
+		play.disabled = prefetchButton.disabled = false;
+		showKept();
+	}
+}
+
+async function start() {
+	play.disabled = prefetchButton.disabled = true;
+	const { info, game, listed, full, choices, installers, paks, files: wanted } = await plan();
+	const data = await download(wanted);
 
 	status.textContent = 'Unpacking…';
 	const files = paks.map((pak, i) => ({ path: pak.path.replace(/^optional\//, 'baseq3/'), bytes: data[installers.length + i] }));
@@ -232,9 +320,27 @@ play.onclick = () => start().catch((error) => {
 	document.body.className = '';
 	status.textContent = `Could not start: ${error.message}`;
 	// Trying again is safe as long as the engine has not started.
-	play.disabled = Boolean(engine);
+	play.disabled = prefetchButton.disabled = Boolean(engine);
 	console.error(error);
 });
+
+const prefetchButton = document.getElementById('prefetch');
+prefetchButton.onclick = () => prefetch().catch((error) => {
+	status.textContent = `Could not download: ${error.message}`;
+	console.error(error);
+});
+
+const keptLine = document.getElementById('kept');
+async function showKept() {
+	const size = await keptSize();
+	keptLine.hidden = !size;
+	keptLine.firstChild.textContent = `This browser keeps ${Math.round(size / 2 ** 20)} MB of game data for next time. `;
+}
+document.getElementById('forget').onclick = async () => {
+	await storeRequest('readwrite', (store) => store.clear());
+	showKept();
+};
+showKept();
 
 // The player's graphics choices, by option id or optional pak path.
 function graphicsChoices() {
@@ -285,5 +391,5 @@ list('baseq3/').then((files) => {
 fetch('eula.txt').then(async (response) => {
 	const licence = response.ok && await response.text();
 	document.getElementById('eula').textContent = licence || `Could not load the licence (HTTP ${response.status}).`;
-	play.disabled = !licence;
+	play.disabled = prefetchButton.disabled = !licence;
 });

@@ -14,7 +14,7 @@ client as WebAssembly, the game server as a native Linux program.
 
 | | |
 |---|---|
-| ![The join page: the licence, graphics checkboxes and an optional texture pack](docs/screenshots/join-page.jpg) | ![Bid For Power, the Dragon Ball mod, in the browser](docs/screenshots/bid-for-power.jpg) |
+| ![The join page: the licence, graphics checkboxes, an optional texture pack, and playing now or downloading for later](docs/screenshots/join-page.jpg) | ![Bid For Power, the Dragon Ball mod, in the browser](docs/screenshots/bid-for-power.jpg) |
 | The join page, with graphics choices for each device | Mods: Bid For Power in the browser |
 | ![The Goliath mode that comes with the image](docs/screenshots/goliath.jpg) | |
 | Goliath, a game mode that comes with the image | |
@@ -55,6 +55,7 @@ which Gold is forked from:
 | Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
 | Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
 | Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, switch the mod without restarting the container |
+| Game data in the browser | – | – | **kept between visits**: the full game downloads once, then starts in seconds; it can be fetched ahead, to play later |
 | Texture packs | – | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
 | Browser memory | fixed | fixed 256 MB | grows up to 2 GB, for large maps and texture packs |
 | Building | npm packages it needs are gone; needs patching | needs a dhi.io login (Docker Hardened Images) | official Debian 13 and Node.js 24 images, pinned by digest, **no login**; the hardened images still work as build arguments |
@@ -82,7 +83,8 @@ and the game server needs about 60 MB of memory.
 |---|---|
 | Browser | Firefox or a Chromium-based browser (Chrome, Edge, Brave …) with WebGL 2. Other browsers with WebGL 2 may work, but are untested. |
 | Computer | Anything from the last ten years with working graphics drivers. Keyboard and mouse. |
-| First visit | Downloads the game data from your server: about 95 MB for the demo, about 480 MB for the full game, more with texture packs. The browser keeps it for later visits. |
+| First visit | Downloads the game data from your server: about 95 MB for the demo, about 480 MB for the full game, more with texture packs and mods. |
+| Later visits | The browser keeps the game data (in IndexedDB) and only downloads again what changed on the server. **I agree — only download, play later** fetches it ahead, so that guests can load at home rather than all at once on the party's Wi-Fi. The join page shows how much is kept and can delete it. Private windows keep nothing. |
 
 ### The game data
 
@@ -267,6 +269,7 @@ Notes on the server settings:
 | Stuck at "Awaiting gamestate" with Bid For Power | The mod kicks players with Quake models: add a `q3config-default.cfg` with a BFP model (see Mods). Players who joined before keep their old model; they pick a BFP model in the game's player settings. |
 | "Client/Server game mismatch" | The mod is too old for Quake III 1.32. |
 | The container stops at once | `docker logs quakejs`: `FS_GAME=… needs your own game data` means the mod needs `/data/baseq3`; `… does not exist` means its folder is missing. |
+| The game data downloads at every visit | The browser cannot keep it: a private window, a browser set to clear site data, or a full disk. |
 | The admin page says it is off | No admin password: see [Admin page](#admin-page). If the file is there, the container's user cannot read it (`chown 65532`). |
 | The page loads, the game does not | The browser lacks WebGL 2, or its graphics driver is blocked: try Firefox or Chromium, and update the graphics driver. |
 
