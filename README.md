@@ -236,7 +236,7 @@ server from a browser, without the game:
 | Mod | every game the server has, except those in `HIDE_GAMES`; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
 | Password | **Change password** replaces the first password; everybody else logged in has to log in again. A yellow note at the top asks for it while the first password is easy to guess (`admin`, or shorter than 10 characters). |
 
-![The admin page: four bots playing Goliath, the map, bots and mod controls](docs/screenshots/admin.jpg)
+![The admin page: six bots playing Team Arena capture the flag, with the message box, the rules and the map rotation editor](docs/screenshots/admin.jpg)
 
 The page is off until you give it a password. Put it in a file next to the
 server settings, readable by the container's user (65532):
@@ -282,7 +282,7 @@ room. It needs no login and shows nothing the game does not show its players:
 | Clock | the map and the game type, the time left on it, and the next map in the rotation |
 | Message | what the admin page last said to everybody, for a minute, in yellow at the top |
 
-![The party page: a QR code to join, the scores and the latest frags](docs/screenshots/party.jpg)
+![The party page: a message from the admin at the top, the game type, a QR code to join, the scores and the latest frags](docs/screenshots/party.jpg)
 
 The admin page links to it. Frags and the clock come from the game's log,
 which the container keeps in `games.log` in the game's directory; a mod that
