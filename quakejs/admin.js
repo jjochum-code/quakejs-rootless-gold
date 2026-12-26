@@ -3,6 +3,10 @@
 // the mod. It talks to the game server the way an admin in the game would, by
 // rcon, so it needs nothing from the game server that a player could not ask.
 //
+// Rules set on the page (game type, limits, bots, the map rotation) are kept
+// for each game in /var/lib/quakejs/<game>.cfg, which the entrypoint runs
+// after server.cfg whenever the game server starts.
+//
 // Off unless a password is set: ADMIN_PASSWORD, or the file
 // /etc/quakejs/admin-password (first line). That is the first password; once
 // logged in, the owner can change it on the page. The new one is kept as a
@@ -16,6 +20,7 @@ const dgram = require('dgram');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const zlib = require('zlib');
 
 const PORT = 27961;                  // TCP, on loopback; nginx forwards /admin/api/ here
 const GAME_PORT = 27960;             // the game server, UDP
@@ -150,14 +155,15 @@ function parseStatus(text) {
 	return { map, players };
 }
 
-// The maps in a game's paks, read from each zip file's central directory.
+// The maps in a game's paks, read from each zip file's central directory, and
+// the game types each is made for, from the paks' arena files.
 const mapCache = new Map();
 function mapsIn(pak) {
 	let stat;
-	try { stat = fs.statSync(pak); } catch { return []; }
+	try { stat = fs.statSync(pak); } catch { return { maps: [], types: {} }; }
 	const cached = mapCache.get(pak);
-	if (cached && cached.mtime === stat.mtimeMs) return cached.maps;
-	const maps = [];
+	if (cached && cached.mtime === stat.mtimeMs) return cached;
+	const found = { mtime: stat.mtimeMs, maps: [], types: {} };
 	let fd;
 	try {
 		fd = fs.openSync(pak, 'r');
@@ -170,18 +176,35 @@ function mapsIn(pak) {
 			const dir = Buffer.alloc(size);
 			fs.readSync(fd, dir, 0, size, offset);
 			for (let p = 0; p + 46 <= dir.length && dir.readUInt32LE(p) === 0x02014b50;) {
+				const method = dir.readUInt16LE(p + 10), packed = dir.readUInt32LE(p + 20);
 				const n = dir.readUInt16LE(p + 28), x = dir.readUInt16LE(p + 30), c = dir.readUInt16LE(p + 32);
+				const local = dir.readUInt32LE(p + 42);
 				const name = dir.toString('latin1', p + 46, p + 46 + n);
 				const m = name.match(/^maps\/([\w-]+)\.bsp$/i);
-				if (m) maps.push(m[1].toLowerCase());
+				if (m) found.maps.push(m[1].toLowerCase());
+				if (/^scripts\/([\w-]+\.arena|arenas\.txt)$/i.test(name) && packed < 1048576) {
+					const head = Buffer.alloc(30);
+					fs.readSync(fd, head, 0, 30, local);
+					const data = Buffer.alloc(packed);
+					fs.readSync(fd, data, 0, packed, local + 30 + head.readUInt16LE(26) + head.readUInt16LE(28));
+					const text = (method === 8 ? zlib.inflateRawSync(data) : data).toString('latin1');
+					for (const [, block] of text.matchAll(/\{([^}]*)\}/g)) {
+						const map = (block.match(/\bmap\s+"([\w-]+)"/i) || [])[1];
+						const type = (block.match(/\btype\s+"([^"]*)"/i) || [])[1];
+						if (map && type !== undefined) {
+							const key = map.toLowerCase();
+							found.types[key] = [...new Set([...(found.types[key] || []), ...type.toLowerCase().split(/\s+/).filter(Boolean)])];
+						}
+					}
+				}
 				p += 46 + n + x + c;
 			}
 		}
 	} catch { /* not a zip file: no maps */ } finally {
 		if (fd !== undefined) fs.closeSync(fd);
 	}
-	mapCache.set(pak, { mtime: stat.mtimeMs, maps });
-	return maps;
+	mapCache.set(pak, found);
+	return found;
 }
 
 function paks(dir) {
@@ -192,10 +215,35 @@ function paks(dir) {
 	}
 }
 
-function maps(game) {
-	const dirs = ['demoq3', 'baseq3', ...(game && game !== 'baseq3' ? [game] : [])];
-	return [...new Set(dirs.flatMap(paks).flatMap(mapsIn))].sort();
+function gamePaks(game) {
+	return ['demoq3', 'baseq3', ...(game && game !== 'baseq3' ? [game] : [])].flatMap(paks).map(mapsIn);
 }
+
+function maps(game) {
+	return [...new Set(gamePaks(game).flatMap((p) => p.maps))].sort();
+}
+
+// For each map, the game types its arena files name (none: not said).
+function mapTypes(game) {
+	const types = {};
+	for (const p of gamePaks(game)) {
+		for (const [map, list] of Object.entries(p.types)) types[map] = [...new Set([...(types[map] || []), ...list])];
+	}
+	return types;
+}
+
+// The game types. Team Arena (missionpack) has three more; a map that does not
+// name a flag game type has no flags, bases or skulls for it.
+const GAMETYPES = [
+	{ id: 0, name: 'Free for all', fits: ['ffa'] },
+	{ id: 1, name: 'Tournament (one on one)', fits: ['tourney'] },
+	{ id: 3, name: 'Team deathmatch', fits: ['team', 'ffa'] },
+	{ id: 4, name: 'Capture the flag', fits: ['ctf'], needs: 'ctf' },
+	{ id: 5, name: 'One flag CTF', fits: ['oneflag'], needs: 'oneflag', missionpack: true },
+	{ id: 6, name: 'Overload', fits: ['overload'], needs: 'overload', missionpack: true },
+	{ id: 7, name: 'Harvester', fits: ['harvester'], needs: 'harvester', missionpack: true },
+];
+const gametypes = (game) => GAMETYPES.filter((t) => !t.missionpack || game === 'missionpack');
 
 const games = () => readState('games').split(/\s+/).filter(Boolean);
 
@@ -242,7 +290,7 @@ const name = /^[\w-]{1,32}$/;
 async function state() {
 	const game = readState('game') || 'baseq3';
 	const status = parseStatus(await rcon('status'));
-	return { game, games: games(), map: status.map, maps: maps(game), players: status.players, bots: BOTS };
+	return { game, games: games(), map: status.map, maps: maps(game), players: status.players, bots: BOTS, said: said && Date.now() - said.at < 60000 ? said.text : '' };
 }
 
 // The party page: what a big screen shows everybody, without a login. Nothing
@@ -347,6 +395,8 @@ async function partyState() {
 			party.state = {
 				hostname: plain(cvars.sv_hostname || ''), game, map: cvars.mapname || '', next: log.next || '',
 				timeLeft: left, ended: log.ended, fraglimit: +cvars.fraglimit || 0, players,
+				gametype: (GAMETYPES.find((t) => t.id === +cvars.g_gametype) || {}).name || '',
+				said: said && Date.now() - said.at < 60000 ? said.text : '',
 				kills: log.kills.map((k) => ({ ...k, at: undefined, ago: Math.round((Date.now() - k.at) / 1000) })).reverse(),
 			};
 			party.at = Date.now();
@@ -356,6 +406,87 @@ async function partyState() {
 		}
 	})();
 	return party.pending;
+}
+
+// What the owner said to everybody last, for the party page.
+let said = null;
+
+// Rules: what the page sets, kept for each game.
+const RULES = '/var/lib/quakejs';
+const rulesFile = (game) => path.join(RULES, `${game}.json`);
+const LIMITS = { fraglimit: 999, timelimit: 999, capturelimit: 99, minplayers: 16 };
+
+function savedRules(game) {
+	try { return JSON.parse(fs.readFileSync(rulesFile(game), 'utf8')); } catch { return null; }
+}
+
+// The rotation in a game's settings file: "set m1 "map q3dm17 ; set nextmap vstr m2"", …, "vstr m1".
+function cfgRotation(game) {
+	let text = '';
+	for (const file of [`/etc/quakejs/${game}.cfg`, '/etc/quakejs/server.cfg']) {
+		try { text = fs.readFileSync(file, 'latin1'); break; } catch { /* next */ }
+	}
+	const entries = {};
+	let start = '';
+	for (const raw of text.split('\n')) {
+		const line = raw.replace(/\/\/.*$/, '').trim();
+		const set = line.match(/^seta?\s+([\w-]+)\s+"(.*)"$/i);
+		if (set) entries[set[1].toLowerCase()] = set[2];
+		const v = line.match(/^vstr\s+([\w-]+)$/i);
+		if (v) start = v[1].toLowerCase();
+	}
+	const rotation = [];
+	for (let at = start, seen = new Set(); at && entries[at] && !seen.has(at) && rotation.length < 32;) {
+		seen.add(at);
+		const map = (entries[at].match(/\bmap\s+([\w-]+)/i) || [])[1];
+		if (map) rotation.push(map.toLowerCase());
+		at = ((entries[at].match(/\bnextmap\s+"?vstr\s+([\w-]+)/i) || [])[1] || '').toLowerCase();
+	}
+	return rotation;
+}
+
+async function currentRules(game) {
+	const saved = savedRules(game);
+	if (saved) return { ...saved, saved: true };
+	const cvars = info((await ask('getstatus', 'statusResponse\n', '127.255.255.252')).split('\n')[0]);
+	return {
+		gametype: +cvars.g_gametype || 0, fraglimit: +cvars.fraglimit || 0, timelimit: +cvars.timelimit || 0,
+		capturelimit: +cvars.capturelimit || 0, minplayers: +(await cvar('bot_minplayers')) || 0,
+		skill: Math.min(5, Math.max(1, Math.round(+(await cvar('g_spSkill')) || 3))), rotation: cfgRotation(game), saved: false,
+	};
+}
+
+function checkRules(game, rules) {
+	const type = gametypes(game).find((t) => t.id === rules.gametype);
+	if (!type) throw new Error('No such game type.');
+	for (const [key, max] of Object.entries(LIMITS)) {
+		if (!Number.isInteger(rules[key]) || rules[key] < 0 || rules[key] > max) throw new Error(`${key} is 0 to ${max}.`);
+	}
+	if (![1, 2, 3, 4, 5].includes(rules.skill)) throw new Error('Skill is 1 to 5.');
+	const all = maps(game), types = mapTypes(game);
+	if (!Array.isArray(rules.rotation) || !rules.rotation.length || rules.rotation.length > 32) throw new Error('The rotation has 1 to 32 maps.');
+	for (const map of rules.rotation) {
+		if (typeof map !== 'string' || !all.includes(map)) throw new Error('No such map in the rotation.');
+		if (type.needs && types[map] && !types[map].includes(type.needs)) throw new Error(`${map} is not made for ${type.name}.`);
+	}
+}
+
+// The settings file the game server runs: the rules, the rotation as qa0, qa1, …
+// and, when it starts a map, the rotation's first map.
+function rulesCfg(rules, next) {
+	const n = rules.rotation.length;
+	return [
+		'// Written by the admin page. Delete this file and the .json beside it to go back to server.cfg.',
+		`set g_gametype ${rules.gametype}`,
+		`set fraglimit ${rules.fraglimit}`,
+		`set timelimit ${rules.timelimit}`,
+		`set capturelimit ${rules.capturelimit}`,
+		`set bot_minplayers ${rules.minplayers}`,
+		`set g_spSkill ${rules.skill}`,
+		...rules.rotation.map((map, i) => `set qa${i} "map ${map} ; set nextmap vstr qa${(i + 1) % n}"`),
+		next === undefined ? 'vstr qa0' : `set nextmap "vstr qa${next}"`,
+		'',
+	].join('\n');
 }
 
 const actions = {
@@ -377,6 +508,52 @@ const actions = {
 		if (!name.test(bot || '')) throw new Error('A bot name has letters and digits only.');
 		if (![1, 2, 3, 4, 5].includes(skill)) throw new Error('Skill is 1 to 5.');
 		await rcon(`addbot ${bot} ${skill}`);
+	},
+	async rules(body) {
+		const game = readState('game') || 'baseq3';
+		const rules = {};
+		for (const key of ['gametype', 'fraglimit', 'timelimit', 'capturelimit', 'minplayers', 'skill', 'rotation']) rules[key] = body[key];
+		checkRules(game, rules);
+		fs.mkdirSync(RULES, { recursive: true });
+		fs.writeFileSync(rulesFile(game) + '.new', JSON.stringify(rules) + '\n');
+		fs.renameSync(rulesFile(game) + '.new', rulesFile(game));
+		// For the next start of the game server; the entrypoint links it in as admin.cfg.
+		fs.writeFileSync(path.join(RULES, `${game}.cfg`), rulesCfg(rules));
+		const dir = path.join(BASE, game);
+		fs.mkdirSync(dir, { recursive: true });
+		try { fs.symlinkSync(path.join(RULES, `${game}.cfg`), path.join(dir, 'admin.cfg')); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+		if (body.now) {
+			await rcon('exec admin.cfg');
+		} else {
+			// The rotation goes on after the current map, if it is in it.
+			const map = parseStatus(await rcon('status')).map;
+			const at = rules.rotation.indexOf(map);
+			fs.writeFileSync(path.join(dir, 'admin-now.cfg'), rulesCfg(rules, at < 0 ? 0 : (at + 1) % rules.rotation.length));
+			await rcon('exec admin-now.cfg');
+		}
+		log.nextFor = '';
+	},
+	async forget() {
+		// Back to server.cfg: the game server starts again with the same game.
+		const game = readState('game') || 'baseq3';
+		for (const file of [rulesFile(game), path.join(RULES, `${game}.cfg`), path.join(BASE, game, 'admin.cfg'), path.join(BASE, game, 'admin-now.cfg')]) {
+			fs.rmSync(file, { force: true });
+		}
+		// The game server keeps some of these in q3config_server.cfg when it
+		// stops; back to their defaults, so that server.cfg alone decides.
+		fs.writeFileSync(path.join(BASE, game, 'admin-reset.cfg'),
+			['g_gametype', 'fraglimit', 'timelimit', 'capturelimit', 'bot_minplayers', 'g_spSkill'].map((c) => `reset ${c}`).join('\n') + '\n');
+		await rcon('exec admin-reset.cfg');
+		fs.writeFileSync(path.join(STATE, 'next-game'), game + '\n');
+		await rcon('quit').catch(() => {});
+	},
+	async say({ text }) {
+		// One line; quotes, semicolons and backslashes would end the command or start another.
+		const clean = String(text || '').replace(/[\x00-\x1f\x7f"\\;]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
+		if (!clean) throw new Error('Nothing to say.');
+		await rcon(`say ${clean}`);
+		said = { text: clean.replace(/\^[0-9a-z]/gi, ''), at: Date.now() };
+		party.at = 0;
 	},
 	async game({ game }) {
 		if (!games().includes(game)) throw new Error('No such game.');
@@ -419,6 +596,10 @@ const server = http.createServer(async (req, res) => {
 			return send(res, 200, {}, { 'Set-Cookie': 'admin=; Path=/admin/; HttpOnly; SameSite=Strict; Max-Age=0' });
 		}
 		if (url === '/admin/api/state' && req.method === 'GET') return send(res, 200, { ...await state(), ...security() });
+		if (url === '/admin/api/rules' && req.method === 'GET') {
+			const game = readState('game') || 'baseq3';
+			return send(res, 200, { game, rules: await currentRules(game), gametypes: gametypes(game), types: mapTypes(game), maps: maps(game) });
+		}
 		if (url === '/admin/api/password' && req.method === 'POST') {
 			// Not one of the actions: its body must never reach the log.
 			const left = wait(addr);

@@ -33,11 +33,52 @@
 				</section>
 
 				<section>
+					<h2>Message to everybody</h2>
+					<form id="say">
+						<input id="text" aria-label="Message" placeholder="e.g. Pizza is here!" required maxlength="150" size="40">
+						<button>Send</button>
+					</form>
+					<p class="hint">Shows in the game's chat, and for a minute on the party page.</p>
+				</section>
+
+				<section>
 					<h2>Map</h2>
 					<form id="map">
 						<select id="maps" aria-label="Map"></select>
 						<button>Change map</button>
 					</form>
+				</section>
+
+				<section>
+					<h2>Rules and rotation</h2>
+					<form id="rules">
+						<div class="row">
+							<label>Game type <select id="gametype"></select></label>
+						</div>
+						<div class="row">
+							<label>Frag limit <input id="fraglimit" type="number" min="0" max="999" required></label>
+							<label>Time limit <input id="timelimit" type="number" min="0" max="999" required> min</label>
+							<label id="capture">Capture limit <input id="capturelimit" type="number" min="0" max="99" required></label>
+						</div>
+						<div class="row">
+							<label>Fill up with bots to <input id="minplayers" type="number" min="0" max="16" required> players</label>
+							<label>Bot skill <select id="fillskill">
+								<option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+							</select></label>
+						</div>
+						<ol id="rotation"></ol>
+						<div class="row">
+							<select id="addmap" aria-label="Map to add"></select>
+							<button type="button" id="add" class="quiet">Add to rotation</button>
+						</div>
+						<div class="row">
+							<button name="next">Save, from the next map</button>
+							<button name="now">Save and start now</button>
+							<button type="button" id="forget" class="quiet" hidden>Back to server.cfg</button>
+						</div>
+					</form>
+					<p class="hint">0 means no limit. With bots to fill up, a bot leaves for each player who joins; in team games the number counts for each team.
+						A new game type starts with the next map. The rules stay for this mod, also when the server starts again.</p>
 				</section>
 
 				<section>

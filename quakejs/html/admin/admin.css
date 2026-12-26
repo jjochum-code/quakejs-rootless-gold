@@ -52,3 +52,12 @@ a { color: #e88; }
 
 .warning { color: #000; background: #fc3; padding: 0.5em 0.8em; margin: 0 0 1em; }
 .warning a { color: #000; font-weight: bold; }
+
+.row { display: flex; flex-wrap: wrap; gap: 0.5em 1em; align-items: center; width: 100%; }
+input[type=number] { width: 4.5em; }
+#rotation { width: 100%; margin: 0.3em 0; padding-left: 2em; }
+#rotation li { padding: 0.15em 0; }
+#rotation li button { padding: 0 0.5em; margin-left: 0.3em; background: none; border-color: #555; color: #ccc; }
+#rotation li.unfit { color: #f66; }
+#rotation .note { color: #888; font-size: 0.85em; margin-left: 0.5em; }
+#rules button.quiet { margin-top: 0; }

@@ -56,6 +56,7 @@ function warn(state) {
 
 function render(state) {
 	warn(state);
+	if (!rules || rules.game !== state.game) loadRules().catch((e) => say(e.message, true));
 	$('summary').textContent = `Playing ${state.map || '–'} with ${state.game}. ` +
 		`${state.players.filter((p) => !p.bot).length} players, ${state.players.filter((p) => p.bot).length} bots.`;
 	const rows = state.players.map((p) => {
@@ -98,6 +99,81 @@ function render(state) {
 	}
 }
 
+// Rules and rotation: loaded when the page opens and when the mod changes,
+// not while the owner edits them.
+let rules = null;
+let loading = null;
+
+function gametypeOf(id) {
+	return rules.gametypes.find((t) => t.id === id) || rules.gametypes[0];
+}
+
+function fits(map, type) {
+	const types = rules.types[map];
+	if (!types) return true;
+	return type.fits.some((f) => types.includes(f));
+}
+
+function drawRotation() {
+	const type = gametypeOf(+$('gametype').value);
+	$('capture').hidden = !type.needs;
+	const items = rules.rotation.map((map, i) => {
+		const li = document.createElement('li');
+		li.append(map);
+		if (!fits(map, type)) {
+			li.className = 'unfit';
+			const note = document.createElement('span');
+			note.className = 'note';
+			note.textContent = type.needs ? `not made for ${type.name}` : `made for other game types`;
+			li.append(note);
+		}
+		for (const [label, title, move] of [['↑', 'Earlier', -1], ['↓', 'Later', 1], ['✕', 'Remove', 0]]) {
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.textContent = label;
+			b.title = title;
+			b.addEventListener('click', () => {
+				const list = rules.rotation;
+				if (move === 0) list.splice(i, 1);
+				else if (list[i + move]) [list[i], list[i + move]] = [list[i + move], list[i]];
+				drawRotation();
+			});
+			li.append(b);
+		}
+		return li;
+	});
+	$('rotation').replaceChildren(...items);
+	// Maps made for the game type first; for flag games only those.
+	const made = rules.maps.filter((m) => rules.types[m] && fits(m, type));
+	const other = rules.maps.filter((m) => !made.includes(m) && (!type.needs || !rules.types[m]));
+	const group = (label, list) => {
+		const g = document.createElement('optgroup');
+		g.label = label;
+		g.append(...list.map((m) => new Option(m, m)));
+		return g;
+	};
+	const chosen = $('addmap').value;
+	$('addmap').replaceChildren(group(`Made for ${type.name}`, made), ...(other.length ? [group('Other maps', other)] : []));
+	if (chosen) $('addmap').value = chosen;
+}
+
+function loadRules() {
+	loading ??= fetchRules().finally(() => { loading = null; });
+	return loading;
+}
+
+async function fetchRules() {
+	rules = await api('rules');
+	const r = rules.rules;
+	$('gametype').replaceChildren(...rules.gametypes.map((t) => new Option(t.name, t.id)));
+	$('gametype').value = gametypeOf(r.gametype).id;
+	for (const id of ['fraglimit', 'timelimit', 'capturelimit', 'minplayers']) $(id).value = r[id];
+	$('fillskill').value = r.skill;
+	$('forget').hidden = !r.saved;
+	rules.rotation = [...r.rotation];
+	drawRotation();
+}
+
 async function refresh() {
 	clearTimeout(timer);
 	try {
@@ -115,8 +191,10 @@ async function act(path, body, done) {
 	try {
 		await api(path, body);
 		say(done);
+		return true;
 	} catch (e) {
 		say(e.message, true);
+		return false;
 	} finally {
 		for (const b of document.querySelectorAll('#panel button')) b.disabled = false;
 	}
@@ -158,6 +236,36 @@ $('game').addEventListener('submit', (event) => {
 	if (!confirm(`Switch to ${game}? Everybody playing is dropped.`)) return;
 	delete $('games').dataset.touched;
 	act('game', { game }, `Starting the game server with ${game}…`);
+});
+
+$('gametype').addEventListener('change', drawRotation);
+
+$('add').addEventListener('click', () => {
+	const map = $('addmap').value;
+	if (map) rules.rotation.push(map);
+	drawRotation();
+});
+
+$('rules').addEventListener('submit', async (event) => {
+	event.preventDefault();
+	const now = event.submitter?.name === 'now';
+	if (!rules.rotation.length) return say('Put at least one map in the rotation.', true);
+	if (now && !confirm(`Start ${rules.rotation[0]} now? The map being played ends.`)) return;
+	const body = { now, gametype: +$('gametype').value, skill: +$('fillskill').value, rotation: rules.rotation };
+	for (const id of ['fraglimit', 'timelimit', 'capturelimit', 'minplayers']) body[id] = +$(id).value;
+	if (await act('rules', body, now ? `Starting ${rules.rotation[0]} with the new rules…` : 'Saved. A new game type and the rotation start with the next map.')) {
+		loadRules().catch(() => {});
+	}
+});
+
+$('forget').addEventListener('click', async () => {
+	if (!confirm('Go back to the rules in server.cfg? The game server starts again; everybody playing is dropped.')) return;
+	if (await act('forget', {}, 'Starting the game server again with server.cfg…')) rules = null;
+});
+
+$('say').addEventListener('submit', async (event) => {
+	event.preventDefault();
+	if (await act('say', { text: $('text').value }, 'Sent.')) $('text').value = '';
 });
 
 $('change').addEventListener('submit', async (event) => {

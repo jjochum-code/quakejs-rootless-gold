@@ -51,12 +51,12 @@ which Gold is forked from:
 | Engine | the old QuakeJS engine, no longer maintained | current ioquake3, built from source | current ioquake3, built from source |
 | Game server memory | about 2 GB (it crashed with 1 GB) | small | **about 60 MB**, measured |
 | Game data | the demo; the full game only with manual work | the demo | the demo, or **your own full game** mounted at `/data` |
-| Mods | – | none (CPMA was removed) | **any mod** built for Quake III 1.32, chosen with `FS_GAME`, each with its own server settings; Bid For Power tested |
+| Mods | – | none (CPMA was removed) | **any mod** built for Quake III 1.32, chosen with `FS_GAME`, each with its own server settings; Team Arena and Bid For Power tested |
 | Player settings | one set for everything | one set for everything | **one set per mod**, with defaults for each mod |
 | Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
 | Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling, FPS counter |
-| Party page | – | – | **`/party/`** for a big screen: a QR code to join, scores, the latest frags, time left and the next map |
-| Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, switch the mod without restarting the container |
+| Party page | – | – | **`/party/`** for a big screen: a QR code to join, scores, the latest frags, time left, the next map and messages from the admin |
+| Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, game type and limits, a map rotation editor, filling up with bots, messages to everybody, switch the mod without restarting the container |
 | Game data in the browser | – | – | **kept between visits**: the full game downloads once, then starts in seconds; it can be fetched ahead, to play later |
 | Texture packs | – | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
 | Browser memory | fixed | fixed 256 MB | grows up to 2 GB, for large maps and texture packs |
@@ -121,8 +121,10 @@ FS_GAME=goliath docker compose up -d
    ```
    quake3/
    ├── baseq3/      pak0.pk3 … pak8.pk3
+   ├── missionpack/ (optional) Team Arena: pak0.pk3 … pak3.pk3
    ├── optional/    (optional) texture packs and other .pk3 files players may tick
-   └── <mod>/       (optional) a mod's .pk3 files, see Mods
+   ├── <mod>/       (optional) a mod's .pk3 files, see Mods
+   └── eula.txt     (optional) the licence that came with your copy
    ```
 
    The container only reads it; it may stay read-only.
@@ -178,6 +180,7 @@ own settings from there).
 | Mod | Status |
 |---|---|
 | [Goliath](https://github.com/jjochum-code/q3-goliath) | comes with the image, works with the demo and the full game; your own `/data/goliath` replaces it |
+| Team Arena (`missionpack`) | works, with its own game types (One flag CTF, Overload, Harvester) and its own maps. Its paks come with the Quake III Gold edition. |
 | [Bid For Power](https://www.moddb.com/mods/bid-for-power) | works, with bots. It kicks players who join with a Quake model, so put a `q3config-default.cfg` with a BFP model in its folder (below). |
 | Mods for Quake III 1.17 and older (Reactive's Hulk mod, for one) | do not work: they crash the server's bots or end with "Client/Server game mismatch" |
 
@@ -192,6 +195,9 @@ seta team_headmodel "bfp1-kyah/default"
 ```
 
 Each game keeps its own player settings in the browser.
+
+**A mod's licence**: an `eula.txt` in the mod's folder (Team Arena's, say)
+shows on the join page below the game's own while that mod runs.
 
 **Optional packs**: each `.pk3` in `/data/optional/` shows up on the join page
 as a checkbox with its download size. Ticked packs load on top of `baseq3`;
@@ -224,6 +230,8 @@ server from a browser, without the game:
 |---|---|
 | Players | everyone on the server, bots marked, with score and ping; **Kick** drops a player or a bot |
 | Map | every map in the running game's paks; **Change map** loads it at once. The rotation goes on afterwards where it was (Quake III itself would start the same map again). |
+| Message | **Send** says a line to everybody: in the game's chat, and for a minute on the party page |
+| Rules and rotation | the game type, frag, time and capture limits, how many players bots fill up to (in team games, for each team) and their skill, and the map rotation: add, move and remove maps. The list offers the maps made for the game type first; flag games take only maps with flags. **Save** takes effect with the next map, **Save and start now** loads the rotation's first map. The rules are kept for each mod in `/var/lib/quakejs/<game>.cfg` and run after its server settings whenever the game server starts; **Back to server.cfg** forgets them. |
 | Bots | **Add bot** with a name (the list suggests Quake III's own) and a skill from 1 to 5 |
 | Mod | every game the server has, except those in `HIDE_GAMES`; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
 | Password | **Change password** replaces the first password; everybody else logged in has to log in again. A yellow note at the top asks for it while the first password is easy to guess (`admin`, or shorter than 10 characters). |
@@ -271,7 +279,8 @@ room. It needs no login and shows nothing the game does not show its players:
 | Join | a QR code and the address of the game page, taken from the address the party page was opened at: open it with the address your guests should use |
 | Scores | the players, best first, and the frag limit |
 | Frags | the latest eight, with the weapon |
-| Clock | the map, the time left on it, and the next map in the rotation |
+| Clock | the map and the game type, the time left on it, and the next map in the rotation |
+| Message | what the admin page last said to everybody, for a minute, in yellow at the top |
 
 ![The party page: a QR code to join, the scores and the latest frags](docs/screenshots/party.jpg)
 
@@ -291,7 +300,8 @@ writes no log of its own shows the scores only.
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
 | `/etc/quakejs/admin-password` | turns on the admin page: its password, on the first line |
 | `ADMIN_PASSWORD` | the same, as an environment variable; the file is better |
-| `/var/lib/quakejs/` | (writable, optional) keeps the admin password changed on the page |
+| `/var/lib/quakejs/` | (writable, optional) keeps what the admin page changes: its password, and the rules and rotation of each game |
+| `/data/<mod>/eula.txt` | a mod's own licence, shown below the game's |
 | `HIDE_GAMES` | game folders under `/data` the admin page does not offer, separated by spaces: a mod that does not run, say |
 | Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws`. It is above 1024 because the server runs without root; the host port in front of it is `QUAKE_PORT`. |
 

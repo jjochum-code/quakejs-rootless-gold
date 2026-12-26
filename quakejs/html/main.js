@@ -440,7 +440,13 @@ list('optional/').then((files) => {
 	const full = (await list('baseq3/').catch(() => [])).some((file) => file.path === 'baseq3/pak0.pk3');
 	const eula = document.getElementById('eula');
 	const response = await fetch(full ? 'assets/eula.txt' : 'eula.txt');
-	const licence = response.ok && await response.text();
+	let licence = response.ok && await response.text();
+	// A mod with a licence of its own, such as Team Arena, comes below the game's.
+	if (full && licence) {
+		const game = (await serverInfo().catch(() => ({}))).game || '';
+		const own = /^[\w-]+$/.test(game) && game !== 'baseq3' && await fetch(`assets/${game}/eula.txt`).catch(() => null);
+		if (own && own.ok) licence += `\n\n――――――――  ${game}  ――――――――\n\n` + await own.text();
+	}
 	if (full) {
 		document.getElementById('about').textContent = licence
 			? "This server plays Quake III Arena from its owner's own copy. The game data is id Software's, under the licence that came with it:"

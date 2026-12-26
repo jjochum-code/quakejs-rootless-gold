@@ -92,6 +92,8 @@ else
         if [ -f "$dir/q3config-default.cfg" ]; then
             ln -sf "$dir/q3config-default.cfg" "$WWW/assets/$name/"
         fi
+        # A licence of its own (Team Arena's, say), shown below the game's.
+        [ -f "$dir/eula.txt" ] && ln -sf "$dir/eula.txt" "$WWW/assets/$name/eula.txt"
     done
     # The image's own mods, unless /data has its own of the same name.
     for mod in "${BUILTIN_MODS[@]}"; do
@@ -147,6 +149,14 @@ server() {
         [ -f "/etc/quakejs/$game.cfg" ] && cfg=/etc/quakejs/$game.cfg
         mkdir -p "$game"
         ln -sf "$cfg" "$game/server.cfg"
+        # Rules set on the admin page, kept for this game: run after server.cfg.
+        local rules=()
+        rm -f "$game/admin.cfg" "$game/admin-now.cfg" "$game/admin-reset.cfg"
+        if [ -f "/var/lib/quakejs/$game.cfg" ]; then
+            ln -s "/var/lib/quakejs/$game.cfg" "$game/admin.cfg"
+            rules=(+exec admin.cfg)
+            echo "Rules from the admin page: /var/lib/quakejs/$game.cfg"
+        fi
         echo "$game" > "$STATE/game"
         echo "Mode: $MODE, game: $game, settings: $cfg"
 
@@ -162,7 +172,7 @@ server() {
         # file for the party page: kills, and when each map began.
         ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log games.log +set g_logsync 1 \
             +set fs_basepath /quakejs/base +set fs_homepath /quakejs/base \
-            +set rconpassword "$RCON_PASSWORD" "${game_args[@]}" +exec server.cfg &
+            +set rconpassword "$RCON_PASSWORD" "${game_args[@]}" +exec server.cfg "${rules[@]}" &
         pid=$!
         status=0
         wait "$pid" || status=$?

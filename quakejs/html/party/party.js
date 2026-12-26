@@ -36,6 +36,9 @@ function render(state) {
 	$('hostname').textContent = state.hostname || 'Quake III Arena';
 	document.title = `${state.hostname || 'Party'} – ${state.map}`;
 	$('map').textContent = state.map || '–';
+	$('gametype').textContent = state.gametype ? `Map · ${state.gametype}` : 'Map';
+	$('said').hidden = !state.said;
+	$('said').textContent = state.said || '';
 	$('next').textContent = state.next || '–';
 	$('limit').textContent = state.fraglimit ? `· first to ${state.fraglimit}` : '';
 	timeLeft = state.timeLeft;
