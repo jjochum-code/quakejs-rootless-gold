@@ -49,3 +49,6 @@ td button { padding: 0.1em 0.6em; }
 
 .hint { color: #888; font-size: 0.9em; margin: 0.4em 0 0; }
 a { color: #e88; }
+
+.warning { color: #000; background: #fc3; padding: 0.5em 0.8em; margin: 0 0 1em; }
+.warning a { color: #000; font-weight: bold; }

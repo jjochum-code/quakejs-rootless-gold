@@ -15,4 +15,6 @@ services:
       # Your own Quake III Arena data; leave these out to run the demo.
       # - /path/to/quake3:/data:ro
       # - ./config:/etc/quakejs:ro
+      # Keeps an admin password changed on the page (mkdir state; chown 65532 state).
+      # - ./state:/var/lib/quakejs
     restart: unless-stopped

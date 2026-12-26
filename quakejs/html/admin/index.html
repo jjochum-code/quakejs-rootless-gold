@@ -20,6 +20,7 @@
 			</form>
 
 			<div id="panel" hidden>
+				<p id="warning" class="warning" hidden></p>
 				<p id="summary"></p>
 				<p class="hint">For a big screen: <a href="../party/" target="_blank">the party page</a>, with a QR code to join, the scores and the latest frags.</p>
 
@@ -63,6 +64,17 @@
 						<button>Switch mod</button>
 					</form>
 					<p class="hint">The game server starts again with the other mod. Everybody is dropped and has to reload the game page.</p>
+				</section>
+
+				<section>
+					<h2>Password</h2>
+					<form id="change">
+						<input id="current" type="password" autocomplete="current-password" aria-label="Current password" placeholder="Current password" required>
+						<input id="new" type="password" autocomplete="new-password" aria-label="New password" placeholder="New password" required minlength="10" maxlength="128">
+						<input id="repeat" type="password" autocomplete="new-password" aria-label="New password again" placeholder="New password again" required minlength="10" maxlength="128">
+						<button>Change password</button>
+					</form>
+					<p class="hint">At least 10 characters. Everybody else logged in here has to log in again.</p>
 				</section>
 
 				<button id="logout" class="quiet">Log out</button>

@@ -164,7 +164,7 @@ ARG VERSION=dev
 RUN printf '%s\n' "$VERSION" | grep -Eqx '[0-9A-Za-z.+-]+' && \
     [ "$(grep -c '@VERSION@' /srv/www/index.html)" = 1 ] && \
     sed -i "s/@VERSION@/$VERSION/" /srv/www/index.html
-RUN mkdir base && \
+RUN mkdir base /var/lib/quakejs && \
     chmod -R u=rwX,go=rX /quakejs /srv/www /etc/quakejs /usr/share/doc/quakejs-rootless && \
     find /srv/www -type f -exec sh -c 'touch -d "@$((0x$(sha256sum "$1" | cut -c1-7)))" "$1"' _ {} \;
 
@@ -178,7 +178,8 @@ COPY --from=native /etc/nginx/mime.types /etc/nginx/mime.types
 COPY --from=native /build/Release/ioq3ded /usr/bin/ioq3ded
 
 # Everything is owned by root and read-only to the server user, except the
-# game data directory, which the entrypoint fills at startup.
+# game data directory, which the entrypoint fills at startup, and the place
+# for a changed admin password.
 COPY --chmod=644 nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=755 entrypoint.sh /entrypoint.sh
 COPY --from=node /etc/quakejs /etc/quakejs
@@ -187,6 +188,8 @@ COPY --from=node /srv/www /srv/www
 COPY --from=node /quakejs/bridge.js /quakejs/admin.js /quakejs/
 COPY --from=node /quakejs/node_modules /quakejs/node_modules
 COPY --from=node --chown=65532:65532 /quakejs/base /quakejs/base
+# A changed admin password; mount a volume here to keep it when the container is made anew.
+COPY --from=node --chown=65532:65532 /var/lib/quakejs /var/lib/quakejs
 
 LABEL org.opencontainers.image.licenses="GPL-2.0-or-later"
 EXPOSE 8080

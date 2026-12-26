@@ -226,6 +226,7 @@ server from a browser, without the game:
 | Map | every map in the running game's paks; **Change map** loads it at once. The rotation goes on afterwards where it was (Quake III itself would start the same map again). |
 | Bots | **Add bot** with a name (the list suggests Quake III's own) and a skill from 1 to 5 |
 | Mod | every game the server has, except those in `HIDE_GAMES`; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
+| Password | **Change password** replaces the first password; everybody else logged in has to log in again. A yellow note at the top asks for it while the first password is easy to guess (`admin`, or shorter than 10 characters). |
 
 ![The admin page: four bots playing Goliath, the map, bots and mod controls](docs/screenshots/admin.jpg)
 
@@ -239,6 +240,21 @@ chmod 600 config/admin-password && sudo chown 65532 config/admin-password
 
 or set `ADMIN_PASSWORD` in the container's environment (a file is better:
 `docker inspect` shows the environment to anyone who may use Docker).
+
+That is the first password. A simple one such as `admin` is fine for
+setting up, as long as you change it on the page before others join. The
+changed password is kept as a salted hash in `/var/lib/quakejs/admin-password`
+inside the container. That lasts until the container is made anew, so mount a
+directory there to keep it for good:
+
+```yaml
+    volumes:
+      - ./state:/var/lib/quakejs
+```
+
+(`mkdir state && sudo chown 65532 state` first.) Forgot it? Delete
+`state/admin-password` and restart the container: the first password works
+again.
 
 The page sends its commands by rcon. If the game's settings set an
 `rconpassword`, it uses that one; otherwise the container makes one up at
@@ -275,6 +291,7 @@ writes no log of its own shows the scores only.
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
 | `/etc/quakejs/admin-password` | turns on the admin page: its password, on the first line |
 | `ADMIN_PASSWORD` | the same, as an environment variable; the file is better |
+| `/var/lib/quakejs/` | (writable, optional) keeps the admin password changed on the page |
 | `HIDE_GAMES` | game folders under `/data` the admin page does not offer, separated by spaces: a mod that does not run, say |
 | Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws`. It is above 1024 because the server runs without root; the host port in front of it is `QUAKE_PORT`. |
 
@@ -309,7 +326,8 @@ Notes on the server settings:
   the WebSocket path is `/ws`.
 - The admin page is only as safe as your LAN: it runs over plain HTTP, so
   someone listening on the network sees its password and session. Use a long
-  password, and a TLS reverse proxy if the network is not yours. Five wrong
+  password (change a simple first one on the page before others join), and a
+  TLS reverse proxy if the network is not yours. Five wrong
   passwords make each further try wait longer, up to a minute; every login
   and command is in `docker logs`.
 - Everything in the container runs as a non-root user.

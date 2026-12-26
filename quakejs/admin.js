@@ -4,8 +4,11 @@
 // rcon, so it needs nothing from the game server that a player could not ask.
 //
 // Off unless a password is set: ADMIN_PASSWORD, or the file
-// /etc/quakejs/admin-password (first line). Logins are counted and slowed
-// down, sessions live in memory and end when the container stops.
+// /etc/quakejs/admin-password (first line). That is the first password; once
+// logged in, the owner can change it on the page. The new one is kept as a
+// salted scrypt hash in /var/lib/quakejs/admin-password, and deleting that file
+// brings the first password back. Logins are counted and slowed down,
+// sessions live in memory and end when the container stops.
 'use strict';
 
 const crypto = require('crypto');
@@ -35,6 +38,47 @@ function adminPassword() {
 const password = adminPassword();
 delete process.env.ADMIN_PASSWORD;
 const digest = (s) => crypto.createHash('sha256').update(s).digest();
+
+// A changed password: scrypt$<salt>$<hash>, both base64.
+const CHANGED = '/var/lib/quakejs/admin-password';
+const scrypt = (pw, salt) => crypto.scryptSync(pw, salt, 32);
+function readChanged() {
+	try {
+		const [kind, salt, hash] = fs.readFileSync(CHANGED, 'utf8').trim().split('$');
+		if (kind === 'scrypt' && salt && hash) return { salt: Buffer.from(salt, 'base64'), hash: Buffer.from(hash, 'base64') };
+	} catch { /* none */ }
+	return null;
+}
+let changed = readChanged();
+let changedKept = true;          // false: the change could not be written, so it ends with the container
+
+function rightPassword(pw) {
+	if (typeof pw !== 'string' || pw.length > 128) return false;
+	if (changed) return crypto.timingSafeEqual(scrypt(pw, changed.salt), changed.hash);
+	return crypto.timingSafeEqual(digest(pw), digest(password));
+}
+
+// A password that anyone would try first.
+const weak = (pw) => pw.length < 10 || /^(admin\d*|administrator|password\d*|passwort\d*|quake\d*|root|changeme|letmein|12345\d*)$/i.test(pw);
+
+function security() {
+	return { firstPassword: !changed, weakPassword: !changed && weak(password), passwordKept: changedKept };
+}
+
+function changePassword(pw) {
+	const salt = crypto.randomBytes(16);
+	changed = { salt, hash: scrypt(pw, salt) };
+	try {
+		fs.mkdirSync(path.dirname(CHANGED), { recursive: true });
+		const tmp = CHANGED + '.new';
+		fs.writeFileSync(tmp, `scrypt$${salt.toString('base64')}$${changed.hash.toString('base64')}\n`, { mode: 0o600 });
+		fs.renameSync(tmp, CHANGED);
+		changedKept = true;
+	} catch (e) {
+		changedKept = false;
+		console.log(`admin: the new password is kept only until the container stops (${e.code || e.message})`);
+	}
+}
 
 function readState(name) {
 	try { return fs.readFileSync(path.join(STATE, name), 'utf8').trim(); } catch { return ''; }
@@ -357,7 +401,7 @@ const server = http.createServer(async (req, res) => {
 			const left = wait(addr);
 			if (left) return send(res, 429, { error: `Too many wrong passwords. Try again in ${Math.ceil(left / 1000)} s.` });
 			const body = await readBody(req);
-			if (typeof body.password !== 'string' || !crypto.timingSafeEqual(digest(body.password), digest(password))) {
+			if (!rightPassword(body.password)) {
 				failed(addr);
 				console.log(`admin: wrong password from ${addr}`);
 				return send(res, 401, { error: 'Wrong password.' });
@@ -374,7 +418,28 @@ const server = http.createServer(async (req, res) => {
 			sessions.delete(token);
 			return send(res, 200, {}, { 'Set-Cookie': 'admin=; Path=/admin/; HttpOnly; SameSite=Strict; Max-Age=0' });
 		}
-		if (url === '/admin/api/state' && req.method === 'GET') return send(res, 200, await state());
+		if (url === '/admin/api/state' && req.method === 'GET') return send(res, 200, { ...await state(), ...security() });
+		if (url === '/admin/api/password' && req.method === 'POST') {
+			// Not one of the actions: its body must never reach the log.
+			const left = wait(addr);
+			if (left) return send(res, 429, { error: `Too many wrong passwords. Try again in ${Math.ceil(left / 1000)} s.` });
+			const body = await readBody(req);
+			if (!rightPassword(body.current)) {
+				failed(addr);
+				console.log(`admin: wrong current password from ${addr}`);
+				return send(res, 403, { error: 'The current password is wrong.' });
+			}
+			failures.delete(addr);
+			const pw = body.password;
+			if (typeof pw !== 'string' || pw.length < 10 || pw.length > 128) return send(res, 400, { error: 'The new password needs 10 to 128 characters.' });
+			if (weak(pw) || pw === body.current) return send(res, 400, { error: 'Choose a password nobody would guess.' });
+			changePassword(pw);
+			// Whoever else was logged in has to log in again, with the new password.
+			const mine = (req.headers.cookie || '').split(/;\s*/).find((c) => c.startsWith('admin='))?.slice(6);
+			for (const t of [...sessions.keys()]) if (t !== mine) sessions.delete(t);
+			console.log(`admin: password changed from ${addr}`);
+			return send(res, 200, security());
+		}
 		const action = url.startsWith('/admin/api/') && actions[url.slice(11)];
 		if (action && req.method === 'POST' && Object.hasOwn(actions, url.slice(11))) {
 			const body = await readBody(req);

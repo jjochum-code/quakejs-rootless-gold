@@ -39,7 +39,23 @@ function fill(select, values, current) {
 	if (values.includes(chosen)) select.value = chosen;
 }
 
+function warn(state) {
+	const w = $('warning');
+	w.hidden = !state.weakPassword && state.passwordKept;
+	if (state.weakPassword) {
+		w.replaceChildren('This server still uses its first password, and it is easy to guess. Anyone on the network could take over this page: ');
+		const a = document.createElement('a');
+		a.href = '#change';
+		a.textContent = 'change it now';
+		a.addEventListener('click', () => setTimeout(() => $('current').focus()));
+		w.append(a, '.');
+	} else if (!state.passwordKept) {
+		w.textContent = 'The new password could not be saved: it works until the container stops, then the first password is back. Give the container a writable /var/lib/quakejs to keep it.';
+	}
+}
+
 function render(state) {
+	warn(state);
 	$('summary').textContent = `Playing ${state.map || '–'} with ${state.game}. ` +
 		`${state.players.filter((p) => !p.bot).length} players, ${state.players.filter((p) => p.bot).length} bots.`;
 	const rows = state.players.map((p) => {
@@ -142,6 +158,19 @@ $('game').addEventListener('submit', (event) => {
 	if (!confirm(`Switch to ${game}? Everybody playing is dropped.`)) return;
 	delete $('games').dataset.touched;
 	act('game', { game }, `Starting the game server with ${game}…`);
+});
+
+$('change').addEventListener('submit', async (event) => {
+	event.preventDefault();
+	if ($('new').value !== $('repeat').value) return say('The two new passwords differ.', true);
+	try {
+		const state = await api('password', { current: $('current').value, password: $('new').value });
+		for (const id of ['current', 'new', 'repeat']) $(id).value = '';
+		warn(state);
+		say(state.passwordKept ? 'Password changed.' : 'Password changed, but only until the container stops.', !state.passwordKept);
+	} catch (e) {
+		say(e.message, true);
+	}
 });
 
 $('logout').addEventListener('click', async () => {
