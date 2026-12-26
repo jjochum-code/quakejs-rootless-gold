@@ -17,6 +17,12 @@
 			<fieldset id="graphics">
 				<legend>Graphics on this device</legend>
 			</fieldset>
+			<p id="player">
+				<label for="name">Your name</label>
+				<input id="name" maxlength="32" autocomplete="nickname" placeholder="e.g. ^1Jan" spellcheck="false">
+				<span id="name-preview" aria-hidden="true"></span>
+				<span class="hint">^1 to ^7 colour what follows</span>
+			</p>
 			<div id="buttons">
 				<button id="play" disabled>I agree — play</button>
 				<button id="prefetch" class="quiet" disabled>I agree — only download, play later</button>

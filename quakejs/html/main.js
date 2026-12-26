@@ -270,6 +270,7 @@ async function start() {
 			'+set', 'r_fullscreen', '0', '+set', 'r_allowResize', '1', '+set', 'r_mode', '-1',
 			'+set', 'r_customwidth', window.innerWidth, '+set', 'r_customheight', window.innerHeight,
 			...graphicsArgs(choices),
+			'+set', 'name', playerName(),
 			'+connect', location.host,
 		].map(String),
 		// Every address the engine sends to is this one WebSocket endpoint.
@@ -285,7 +286,13 @@ async function start() {
 			// The engine's files live in memory. Keep the settings between visits.
 			module.FS.mkdirTree(configDir);
 			module.FS.writeFile(configDir + '/q3config.cfg', stored(configKey) || '');
-			window.addEventListener('pagehide', () => stored(configKey, module.FS.readFile(configDir + '/q3config.cfg', { encoding: 'utf8' })));
+			window.addEventListener('pagehide', () => {
+				const config = module.FS.readFile(configDir + '/q3config.cfg', { encoding: 'utf8' });
+				stored(configKey, config);
+				// A name changed in the game is the one to offer next time.
+				const name = /^seta name "([^"]*)"/m.exec(config)?.[1];
+				if (name && clean(name)) stored('name', clean(name));
+			});
 		}],
 		// The engine reports through stderr; none of it is an error to the browser.
 		// It has no way to tell the page that it is exiting, but it always prints
@@ -316,13 +323,58 @@ function stopped(reason) {
 	status.textContent = `${reason}. The browser console has the details; reload the page to play again.`;
 }
 
-play.onclick = () => start().catch((error) => {
+// The player's name, as Quake writes it: ^1 to ^7 colour what follows. Quotes,
+// semicolons and backslashes would end the command line's setting early.
+const nameField = document.getElementById('name');
+const COLOURS = ['#000', '#f33', '#3f3', '#ff3', '#36f', '#3ff', '#f3f', '#fff'];
+const visible = (name) => name.replace(/\^./g, '');
+function clean(name) {
+	const kept = name.replace(/["\\;\x00-\x1f]/g, '').trim().slice(0, 32);
+	return visible(kept).trim() ? kept : '';
+}
+const playerName = () => clean(nameField.value);
+
+function preview() {
+	const out = document.getElementById('name-preview');
+	out.replaceChildren();
+	let colour = COLOURS[7];
+	for (const part of clean(nameField.value).split(/(\^.)/)) {
+		if (/^\^.$/.test(part)) {
+			colour = COLOURS[(part.charCodeAt(1) - 48) & 7];
+		} else if (part) {
+			const span = document.createElement('span');
+			span.style.color = colour;
+			span.textContent = part;
+			out.append(span);
+		}
+	}
+}
+nameField.value = stored('name') || '';
+nameField.addEventListener('input', () => {
+	if (visible(nameField.value).length > 15) nameField.setCustomValidity('At most 15 letters, colour codes not counted.');
+	else nameField.setCustomValidity('');
+	if (status.dataset.about === 'name') status.textContent = status.dataset.about = '';
+	preview();
+});
+preview();
+
+play.onclick = () => {
+	if (!playerName() || !nameField.checkValidity()) {
+		status.textContent = nameField.validationMessage || 'Choose a name first: the others see it in the game.';
+		status.dataset.about = 'name';
+		nameField.focus();
+		return;
+	}
+	stored('name', playerName());
+	start().catch(failed);
+};
+const failed = (error) => {
 	document.body.className = '';
 	status.textContent = `Could not start: ${error.message}`;
 	// Trying again is safe as long as the engine has not started.
 	play.disabled = prefetchButton.disabled = Boolean(engine);
 	console.error(error);
-});
+};
 
 const prefetchButton = document.getElementById('prefetch');
 prefetchButton.onclick = () => prefetch().catch((error) => {

@@ -86,6 +86,7 @@ and the game server needs about 60 MB of memory.
 | Browser | Firefox or a Chromium-based browser (Chrome, Edge, Brave …) with WebGL 2. Other browsers with WebGL 2 may work, but are untested. |
 | Computer | Anything from the last ten years with working graphics drivers. Keyboard and mouse. |
 | First visit | Downloads the game data from your server: about 95 MB for the demo, about 480 MB for the full game, more with texture packs and mods. |
+| Name | The join page asks for the player's name before playing (Quake's colour codes `^1` to `^7` work, with a preview) and remembers it, also when it is changed in the game. |
 | Later visits | The browser keeps the game data (in IndexedDB) and only downloads again what changed on the server. **I agree — only download, play later** fetches it ahead, so that guests can load at home rather than all at once on the party's Wi-Fi. The join page shows how much is kept and can delete it. Private windows keep nothing. |
 
 ### The game data

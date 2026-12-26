@@ -78,3 +78,10 @@ button.link { background: none; padding: 0; color: #e88; text-decoration: underl
 #source, #version { font-size: 0.85em; }
 #version { color: #888; }
 a { color: #e88; }
+
+#player { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 0.75em; }
+#player label { color: #fff; }
+#name { font: inherit; color: #eee; background: #111; border: 1px solid #555; padding: 0.4em 0.6em; width: 14em; }
+#name:invalid { border-color: #e33; }
+#name-preview { font-weight: bold; min-width: 6em; text-shadow: 0 0 2px #888; }
+#player .hint { color: #888; font-size: 0.85em; }
