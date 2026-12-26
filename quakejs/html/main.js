@@ -28,6 +28,7 @@ const GRAPHICS = [
 	{ id: 'relief', label: 'Surface relief (normal maps made from the textures)', ticked: false, on: { r_genNormalMaps: 1 } },
 	{ id: 'ssao', label: 'Ambient occlusion (SSAO)', ticked: false, on: { r_ssao: 1 } },
 	{ id: 'upsample', label: 'Smoother low-resolution textures', ticked: false, on: { r_imageUpsample: 1, r_imageUpsampleMaxSize: 1024 } },
+	{ id: 'fps', label: 'Show frames per second', ticked: false, on: { cg_drawFPS: 1 }, off: { cg_drawFPS: 0 } },
 ];
 const graphics = document.getElementById('graphics');
 

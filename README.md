@@ -54,7 +54,7 @@ which Gold is forked from:
 | Mods | – | none (CPMA was removed) | **any mod** built for Quake III 1.32, chosen with `FS_GAME`, each with its own server settings; Bid For Power tested |
 | Player settings | one set for everything | one set for everything | **one set per mod**, with defaults for each mod |
 | Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
-| Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
+| Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling, FPS counter |
 | Party page | – | – | **`/party/`** for a big screen: a QR code to join, scores, the latest frags, time left and the next map |
 | Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, switch the mod without restarting the container |
 | Game data in the browser | – | – | **kept between visits**: the full game downloads once, then starts in seconds; it can be fetched ahead, to play later |
@@ -211,6 +211,7 @@ Each player chooses for their own device; the choice is kept in the browser.
 | Surface relief | off | normal maps made from the textures |
 | Ambient occlusion (SSAO) | off | darker corners and creases; costs speed |
 | Smoother low-resolution textures | off | upscales small textures when they load |
+| Show frames per second | off | an FPS counter in the top right corner (`cg_drawFPS`) |
 
 Slow computers: untick detail and shadows.
 
