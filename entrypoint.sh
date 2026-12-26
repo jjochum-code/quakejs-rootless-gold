@@ -102,6 +102,9 @@ else
             ln -sf "$pak" "$WWW/assets/$mod/"
         done
     done
+    # The licence that came with the owner's copy, if they put it next to the
+    # game data; the join page shows it instead of the demo's.
+    [ -f "$DATA/eula.txt" ] && ln -sf "$DATA/eula.txt" "$WWW/assets/eula.txt"
     echo "Full game data from $DATA: $(cd "$WWW/assets" && echo */ | tr -d /)"
 fi
 

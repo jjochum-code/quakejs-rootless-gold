@@ -379,17 +379,28 @@ list('optional/').then((files) => {
 	}
 }).catch(() => {});
 
-// Say which game this server plays: the demo, or its owner's own copy.
-list('baseq3/').then((files) => {
-	if (files.some((file) => file.path === 'baseq3/pak0.pk3')) {
-		document.getElementById('about').textContent =
-			"This server plays Quake III Arena from its owner's own game data. That data is id Software's, under this licence:";
-	}
-}).catch(() => {});
-
-// Without the licence there is nothing to agree to, so no playing.
-fetch('eula.txt').then(async (response) => {
+// Say which game this server plays and show the licence players agree to:
+// the demo's, or with the owner's own copy the one that came with it, if the
+// owner put it next to the game data as eula.txt. id's licence for the full
+// game is between id and the owner, so without it there is nothing to agree to.
+(async () => {
+	const full = (await list('baseq3/').catch(() => [])).some((file) => file.path === 'baseq3/pak0.pk3');
+	const eula = document.getElementById('eula');
+	const response = await fetch(full ? 'assets/eula.txt' : 'eula.txt');
 	const licence = response.ok && await response.text();
-	document.getElementById('eula').textContent = licence || `Could not load the licence (HTTP ${response.status}).`;
-	play.disabled = prefetchButton.disabled = !licence;
+	if (full) {
+		document.getElementById('about').textContent = licence
+			? "This server plays Quake III Arena from its owner's own copy. The game data is id Software's, under the licence that came with it:"
+			: "This server plays Quake III Arena from its owner's own copy. The game data is id Software's, under the licence that came with that copy.";
+		if (!licence) {
+			eula.hidden = true;
+			play.textContent = 'Play';
+			prefetchButton.textContent = 'Only download, play later';
+		}
+	}
+	eula.textContent = licence || `Could not load the licence (HTTP ${response.status}).`;
+	// Without the demo's licence there is nothing to agree to, so no playing.
+	play.disabled = prefetchButton.disabled = !(licence || full);
+})().catch((error) => {
+	status.textContent = `Could not load the page: ${error.message}`;
 });
