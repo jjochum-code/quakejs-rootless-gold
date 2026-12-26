@@ -219,9 +219,9 @@ server from a browser, without the game:
 | Players | everyone on the server, bots marked, with score and ping; **Kick** drops a player or a bot |
 | Map | every map in the running game's paks; **Change map** loads it at once |
 | Bots | **Add bot** with a name (the list suggests Quake III's own) and a skill from 1 to 5 |
-| Mod | every game the server has; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
+| Mod | every game the server has, except those in `HIDE_GAMES`; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
 
-![The admin page: three bots, the map, bots and mod controls](docs/screenshots/admin.jpg)
+![The admin page: four bots playing Goliath, the map, bots and mod controls](docs/screenshots/admin.jpg)
 
 The page is off until you give it a password. Put it in a file next to the
 server settings, readable by the container's user (65532):
@@ -250,6 +250,7 @@ spaces or quotes: the game server cannot read those.
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
 | `/etc/quakejs/admin-password` | turns on the admin page: its password, on the first line |
 | `ADMIN_PASSWORD` | the same, as an environment variable; the file is better |
+| `HIDE_GAMES` | game folders under `/data` the admin page does not offer, separated by spaces: a mod that does not run, say |
 | Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws`. It is above 1024 because the server runs without root; the host port in front of it is `QUAKE_PORT`. |
 
 Notes on the server settings:

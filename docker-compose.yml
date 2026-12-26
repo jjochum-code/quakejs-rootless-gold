@@ -9,6 +9,8 @@ services:
     environment:
       # baseq3, goliath (comes with the image), or a mod folder in your game data.
       FS_GAME: ${FS_GAME:-baseq3}
+      # Game folders under /data the admin page should not offer, separated by spaces.
+      HIDE_GAMES: ${HIDE_GAMES:-}
     # volumes:
       # Your own Quake III Arena data; leave these out to run the demo.
       # - /path/to/quake3:/data:ro

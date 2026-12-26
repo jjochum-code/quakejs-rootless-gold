@@ -116,6 +116,13 @@ if [ "$MODE" = full ]; then
         name=$(basename "$dir")
         [ "$name" = baseq3 ] || [ "$name" = optional ] || games+=("$name")
     done
+    # Game directories the admin page does not offer, such as a mod too old
+    # to run: HIDE_GAMES, separated by spaces.
+    shown=()
+    for name in "${games[@]}"; do
+        [[ " ${HIDE_GAMES:-} " == *" $name "* && $name != "$GAME" ]] || shown+=("$name")
+    done
+    games=("${shown[@]}")
 else
     games+=("${BUILTIN_MODS[@]}")
 fi
