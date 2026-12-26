@@ -21,7 +21,7 @@ client as WebAssembly, the game server as a native Linux program.
 
 ## Contents
 
-- [What Gold adds](#what-gold-adds)
+- [Compared with the others](#compared-with-the-others)
 - [Requirements](#requirements)
 - [Quick start: the demo](#quick-start-the-demo)
 - [Installation with your own game data](#installation-with-your-own-game-data)
@@ -36,19 +36,28 @@ client as WebAssembly, the game server as a native Linux program.
 - [Licensing](#licensing)
 - [Credits](#credits)
 
-## What Gold adds
+## Compared with the others
 
-Compared with [quakejs-rootless](https://github.com/JackBrenn/quakejs-rootless):
+Browser Quake III has been done before. This is what Gold does differently
+from the original [QuakeJS](https://github.com/inolen/quakejs) (also what
+[quakejs-docker](https://github.com/treyyoder/quakejs-docker) packages) and
+from [quakejs-rootless](https://github.com/JackBrenn/quakejs-rootless) v3,
+which Gold is forked from:
 
-| | quakejs-rootless | Gold |
-|---|---|---|
-| Game data | the demo | the demo, or **your own full game** mounted at `/data` |
-| Mods | none | **any mod** built for Quake III 1.32, chosen with `FS_GAME`, each with its own server settings and its own player settings in the browser |
-| Built-in mode | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
-| Graphics | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
-| Texture packs | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
-| Browser memory | fixed 256 MB | grows up to 2 GB, for large maps and texture packs |
-| Base images | Docker Hardened Images (needs a dhi.io login) | official Debian 13 and Node.js 24 images, pinned by digest, **no login**; the hardened images still work as build arguments |
+| | QuakeJS / quakejs-docker | quakejs-rootless v3 | **Gold** |
+|---|---|---|---|
+| Engine | the old QuakeJS engine, no longer maintained | current ioquake3, built from source | current ioquake3, built from source |
+| Game server memory | about 2 GB (it crashed with 1 GB) | small | **about 60 MB**, measured |
+| Game data | the demo; the full game only with manual work | the demo | the demo, or **your own full game** mounted at `/data` |
+| Mods | – | none (CPMA was removed) | **any mod** built for Quake III 1.32, chosen with `FS_GAME`, each with its own server settings; Bid For Power tested |
+| Player settings | one set for everything | one set for everything | **one set per mod**, with defaults for each mod |
+| Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
+| Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
+| Texture packs | – | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
+| Browser memory | fixed | fixed 256 MB | grows up to 2 GB, for large maps and texture packs |
+| Building | npm packages it needs are gone; needs patching | needs a dhi.io login (Docker Hardened Images) | official Debian 13 and Node.js 24 images, pinned by digest, **no login**; the hardened images still work as build arguments |
+| Security | runs as root, old dependencies | non-root, one port | non-root, one port; LAN-only advice, no game data in the repository |
+| Documentation | out of date | good | requirements, installation with your own data, mods that do and don't work, troubleshooting |
 
 What it keeps from upstream: everything runs as a non-root user, one port
 (8080) carries the web page, the game data and the game traffic (WebSocket),
