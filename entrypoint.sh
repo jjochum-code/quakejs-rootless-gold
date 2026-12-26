@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs nginx (web client, game data and WebSocket proxy on port 8080), the
-# WebSocket-to-UDP bridge and the game server side by side. If any of them
-# exits, the container exits with it.
+# WebSocket-to-UDP bridge, the admin page's service and the game server side
+# by side. If any of them exits, the container exits with it; the game server
+# alone is started again when the admin page switches the game.
 #
 # Two modes, chosen by what is mounted at /data:
 #   demo  nothing there: the Quake III demo and point release the image carries.
@@ -35,13 +36,18 @@ else
     MODE=demo
 fi
 
-case "$GAME" in
-    */* | .* | '') echo "FS_GAME must be a plain directory name, not \"$GAME\"" >&2; exit 1 ;;
-esac
-if [ "$GAME" != baseq3 ] && ! builtin "$GAME"; then
-    [ "$MODE" = full ] || { echo "FS_GAME=$GAME needs your own game data at $DATA/baseq3" >&2; exit 1; }
-    [ -d "$DATA/$GAME" ] || { echo "FS_GAME=$GAME, but $DATA/$GAME does not exist" >&2; exit 1; }
-fi
+# Whether a game can be played: a plain directory name, and either one the
+# image carries or, with your own game data, a directory in /data.
+playable() {
+    case "$1" in
+        */* | .* | '') echo "FS_GAME must be a plain directory name, not \"$1\"" >&2; return 1 ;;
+    esac
+    if [ "$1" != baseq3 ] && ! builtin "$1"; then
+        [ "$MODE" = full ] || { echo "FS_GAME=$1 needs your own game data at $DATA/baseq3" >&2; return 1; }
+        [ -d "$DATA/$1" ] || { echo "FS_GAME=$1, but $DATA/$1 does not exist" >&2; return 1; }
+    fi
+}
+playable "$GAME" || exit 1
 
 # Gather all game data in one directory tree, as the web client does: links to
 # the paks, and in demo mode the paks out of id's installers, which the image
@@ -99,31 +105,72 @@ else
     echo "Full game data from $DATA: $(cd "$WWW/assets" && echo */ | tr -d /)"
 fi
 
-# The server looks for its settings among the game data: the image's
-# server.cfg, or one mounted over it. A mod can have its own, named after it.
-cfg=/etc/quakejs/server.cfg
-[ -f "/etc/quakejs/$GAME.cfg" ] && cfg=/etc/quakejs/$GAME.cfg
-mkdir -p "$GAME"
-ln -sf "$cfg" "$GAME/server.cfg"
-echo "Mode: $MODE, game: $GAME, settings: $cfg"
+# What the admin page and this script tell each other: the games there are,
+# the game being played, and the one to play next.
+STATE=/tmp/quakejs
+rm -rf "$STATE"
+mkdir -p "$STATE"
+games=(baseq3)
+if [ "$MODE" = full ]; then
+    for dir in "$WWW"/assets/*/; do
+        name=$(basename "$dir")
+        [ "$name" = baseq3 ] || [ "$name" = optional ] || games+=("$name")
+    done
+else
+    games+=("${BUILTIN_MODS[@]}")
+fi
+echo "${games[*]}" > "$STATE/games"
 
-game_args=()
-if [ "$MODE" = demo ]; then
-    # The demo's pak0.pk3 is only accepted from a demoq3 directory (fs_basegame).
-    game_args=(+set fs_basegame demoq3)
-fi
-if [ "$GAME" != baseq3 ]; then
-    game_args+=(+set fs_game "$GAME")
-fi
+# The admin page sends its commands by rcon. If the game's settings set no
+# rcon password, the game server gets one only the admin page knows.
+RCON_PASSWORD=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+export RCON_PASSWORD
+
+# The game server, started again when the admin page switches the game.
+server() {
+    local game=$1 cfg pid='' status next
+    trap '[ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null; wait 2>/dev/null; exit 143' TERM INT
+    while :; do
+        # The server looks for its settings among the game data: the image's
+        # server.cfg, or one mounted over it. A mod can have its own, named after it.
+        cfg=/etc/quakejs/server.cfg
+        [ -f "/etc/quakejs/$game.cfg" ] && cfg=/etc/quakejs/$game.cfg
+        mkdir -p "$game"
+        ln -sf "$cfg" "$game/server.cfg"
+        echo "$game" > "$STATE/game"
+        echo "Mode: $MODE, game: $game, settings: $cfg"
+
+        local game_args=()
+        if [ "$MODE" = demo ]; then
+            # The demo's pak0.pk3 is only accepted from a demoq3 directory (fs_basegame).
+            game_args=(+set fs_basegame demoq3)
+        fi
+        if [ "$game" != baseq3 ]; then
+            game_args+=(+set fs_game "$game")
+        fi
+        # The game's log goes to standard output already, so it needs no log file.
+        ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log '""' \
+            +set fs_basepath /quakejs/base +set fs_homepath /quakejs/base \
+            +set rconpassword "$RCON_PASSWORD" "${game_args[@]}" +exec server.cfg &
+        pid=$!
+        status=0
+        wait "$pid" || status=$?
+        [ -f "$STATE/next-game" ] || return "$status"
+        next=$(cat "$STATE/next-game")
+        rm -f "$STATE/next-game"
+        if playable "$next"; then
+            game=$next
+        fi
+        echo "The admin page switched the game to $game"
+    done
+}
 
 trap 'kill -TERM $(jobs -p) 2>/dev/null || true' TERM INT
 
 nginx -g 'daemon off;' &
 node /quakejs/bridge.js &
-# The game's log goes to standard output already, so it needs no log file.
-ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log '""' \
-    +set fs_basepath /quakejs/base +set fs_homepath /quakejs/base \
-    "${game_args[@]}" +exec server.cfg &
+node /quakejs/admin.js &
+server "$GAME" &
 
 status=0
 wait -n || status=$?

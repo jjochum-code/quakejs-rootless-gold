@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="robots" content="noindex">
+		<title>Admin – QuakeJS Rootless Gold</title>
+		<link rel="icon" href="../favicon.ico">
+		<link rel="stylesheet" href="admin.css">
+		<script type="module" src="admin.js"></script>
+	</head>
+	<body>
+		<main>
+			<h1>Server admin</h1>
+			<p id="message" role="status"></p>
+
+			<form id="login" hidden>
+				<label>Admin password <input id="password" type="password" autocomplete="current-password" required></label>
+				<button>Log in</button>
+			</form>
+
+			<div id="panel" hidden>
+				<p id="summary"></p>
+
+				<section>
+					<h2>Players</h2>
+					<table>
+						<thead><tr><th>#</th><th>Name</th><th>Score</th><th>Ping</th><th></th></tr></thead>
+						<tbody id="players"></tbody>
+					</table>
+				</section>
+
+				<section>
+					<h2>Map</h2>
+					<form id="map">
+						<select id="maps" aria-label="Map"></select>
+						<button>Change map</button>
+					</form>
+				</section>
+
+				<section>
+					<h2>Bots</h2>
+					<form id="addbot">
+						<input id="bot" list="bots" aria-label="Bot" placeholder="Bot, e.g. Sarge" required pattern="[A-Za-z0-9_-]{1,32}">
+						<datalist id="bots"></datalist>
+						<select id="skill" aria-label="Skill">
+							<option value="1">1 – I can win</option>
+							<option value="2">2 – Bring it on</option>
+							<option value="3" selected>3 – Hurt me plenty</option>
+							<option value="4">4 – Hardcore</option>
+							<option value="5">5 – Nightmare!</option>
+						</select>
+						<button>Add bot</button>
+					</form>
+					<p class="hint">Bots leave with Kick, like players.</p>
+				</section>
+
+				<section>
+					<h2>Mod</h2>
+					<form id="game">
+						<select id="games" aria-label="Mod"></select>
+						<button>Switch mod</button>
+					</form>
+					<p class="hint">The game server starts again with the other mod. Everybody is dropped and has to reload the game page.</p>
+				</section>
+
+				<button id="logout" class="quiet">Log out</button>
+			</div>
+		</main>
+	</body>
+</html>

@@ -143,7 +143,7 @@ RUN cp "$(command -v node)" /node && mkdir /node-libs && ldd /node | \
 WORKDIR /quakejs
 COPY quakejs/package.json quakejs/package-lock.json ./
 RUN npm ci --omit=dev
-COPY quakejs/bridge.js ./
+COPY quakejs/bridge.js quakejs/admin.js ./
 COPY quakejs/html/ /srv/www/
 COPY include/assets/ /srv/www/assets/
 COPY --from=web /build/Release/ioquake3.js /build/Release/ioquake3.wasm /srv/www/
@@ -184,7 +184,7 @@ COPY --chmod=755 entrypoint.sh /entrypoint.sh
 COPY --from=node /etc/quakejs /etc/quakejs
 COPY --from=node /usr/share/doc/quakejs-rootless /usr/share/doc/quakejs-rootless
 COPY --from=node /srv/www /srv/www
-COPY --from=node /quakejs/bridge.js /quakejs/bridge.js
+COPY --from=node /quakejs/bridge.js /quakejs/admin.js /quakejs/
 COPY --from=node /quakejs/node_modules /quakejs/node_modules
 COPY --from=node --chown=65532:65532 /quakejs/base /quakejs/base
 

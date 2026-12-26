@@ -1,0 +1,50 @@
+[hidden] { display: none !important; }
+
+html, body {
+	margin: 0;
+	background: #000;
+	color: #ccc;
+	font: 15px/1.5 sans-serif;
+}
+
+main {
+	max-width: 46em;
+	margin: 0 auto;
+	padding: 1em;
+}
+
+h1 { color: #e33; font-size: 1.6em; margin: 0 0 0.5em; }
+h2 { color: #eee; font-size: 1.1em; margin: 1.5em 0 0.5em; }
+
+#message { min-height: 1.5em; margin: 0; }
+#message.error { color: #f66; }
+
+form { display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
+
+input, select, button {
+	font: inherit;
+	color: #eee;
+	background: #111;
+	border: 1px solid #555;
+	padding: 0.35em 0.6em;
+}
+
+button {
+	background: #b22;
+	border-color: #b22;
+	color: #fff;
+	cursor: pointer;
+}
+
+button:hover { background: #d33; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.quiet { background: none; border-color: #555; color: #ccc; margin-top: 2em; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.3em 0.5em; border-bottom: 1px solid #333; }
+th { color: #999; font-weight: normal; }
+td:last-child { text-align: right; }
+td button { padding: 0.1em 0.6em; }
+.bot { color: #888; font-size: 0.85em; margin-left: 0.4em; }
+
+.hint { color: #888; font-size: 0.9em; margin: 0.4em 0 0; }

@@ -39,6 +39,10 @@ curl -fsS "$url/assets/baseq3/" | grep -q pak100.pk3 || fail "game data listing"
   ws.on("message", (d) => d.includes("statusResponse") && process.exit(0));
 ' || fail "game server did not answer over WebSocket"
 
+curl -fsS "$url/admin/" | grep -q admin.js || fail "admin page"
+# Without an admin password the admin service refuses everything.
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$url/admin/api/state")" = 503 ] || fail "admin service is on without a password"
+
 "$engine" exec "$name" touch /srv/www/index.html 2>/dev/null && fail "the web root is writable"
 
 start=$SECONDS
