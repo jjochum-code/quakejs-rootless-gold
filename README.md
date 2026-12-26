@@ -27,6 +27,7 @@ client as WebAssembly, the game server as a native Linux program.
 - [Installation with your own game data](#installation-with-your-own-game-data)
 - [Mods](#mods)
 - [Graphics on the join page](#graphics-on-the-join-page)
+- [Admin page](#admin-page)
 - [Configuration reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Security](#security)
@@ -53,6 +54,7 @@ which Gold is forked from:
 | Player settings | one set for everything | one set for everything | **one set per mod**, with defaults for each mod |
 | Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
 | Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
+| Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, switch the mod without restarting the container |
 | Texture packs | – | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
 | Browser memory | fixed | fixed 256 MB | grows up to 2 GB, for large maps and texture packs |
 | Building | npm packages it needs are gone; needs patching | needs a dhi.io login (Docker Hardened Images) | official Debian 13 and Node.js 24 images, pinned by digest, **no login**; the hardened images still work as build arguments |
@@ -207,6 +209,36 @@ Each player chooses for their own device; the choice is kept in the browser.
 
 Slow computers: untick detail and shadows.
 
+## Admin page
+
+`http://<server>:27960/admin/` shows who is playing and lets you run the
+server from a browser, without the game:
+
+| | |
+|---|---|
+| Players | everyone on the server, bots marked, with score and ping; **Kick** drops a player or a bot |
+| Map | every map in the running game's paks; **Change map** loads it at once |
+| Bots | **Add bot** with a name (the list suggests Quake III's own) and a skill from 1 to 5 |
+| Mod | every game the server has; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
+
+![The admin page: three bots, the map, bots and mod controls](docs/screenshots/admin.jpg)
+
+The page is off until you give it a password. Put it in a file next to the
+server settings, readable by the container's user (65532):
+
+```sh
+openssl rand -base64 18 > config/admin-password
+chmod 600 config/admin-password && sudo chown 65532 config/admin-password
+```
+
+or set `ADMIN_PASSWORD` in the container's environment (a file is better:
+`docker inspect` shows the environment to anyone who may use Docker).
+
+The page sends its commands by rcon. If the game's settings set an
+`rconpassword`, it uses that one; otherwise the container makes one up at
+every start that only the page knows. An `rconpassword` must not contain
+spaces or quotes: the game server cannot read those.
+
 ## Configuration reference
 
 | | |
@@ -216,6 +248,8 @@ Slow computers: untick detail and shadows.
 | `/data` | your game data, read-only; without `baseq3/pak0.pk3` the container runs the demo |
 | `/etc/quakejs/server.cfg` | server settings for `baseq3` |
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
+| `/etc/quakejs/admin-password` | turns on the admin page: its password, on the first line |
+| `ADMIN_PASSWORD` | the same, as an environment variable; the file is better |
 | Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws`. It is above 1024 because the server runs without root; the host port in front of it is `QUAKE_PORT`. |
 
 Notes on the server settings:
@@ -232,6 +266,7 @@ Notes on the server settings:
 | Stuck at "Awaiting gamestate" with Bid For Power | The mod kicks players with Quake models: add a `q3config-default.cfg` with a BFP model (see Mods). Players who joined before keep their old model; they pick a BFP model in the game's player settings. |
 | "Client/Server game mismatch" | The mod is too old for Quake III 1.32. |
 | The container stops at once | `docker logs quakejs`: `FS_GAME=… needs your own game data` means the mod needs `/data/baseq3`; `… does not exist` means its folder is missing. |
+| The admin page says it is off | No admin password: see [Admin page](#admin-page). If the file is there, the container's user cannot read it (`chown 65532`). |
 | The page loads, the game does not | The browser lacks WebGL 2, or its graphics driver is blocked: try Firefox or Chromium, and update the graphics driver. |
 
 ## Security
@@ -245,6 +280,11 @@ Notes on the server settings:
   its bans by address do nothing, and a single client can take all 256
   connections. Behind a TLS reverse proxy, limit connections per client there;
   the WebSocket path is `/ws`.
+- The admin page is only as safe as your LAN: it runs over plain HTTP, so
+  someone listening on the network sees its password and session. Use a long
+  password, and a TLS reverse proxy if the network is not yours. Five wrong
+  passwords make each further try wait longer, up to a minute; every login
+  and command is in `docker logs`.
 - Everything in the container runs as a non-root user.
 
 ## Build
