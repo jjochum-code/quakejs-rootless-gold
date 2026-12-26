@@ -63,7 +63,7 @@ and the game server needs about 60 MB of memory.
 | Host | Linux on x86-64 with Docker or Podman. Tested: Debian 13 in a Proxmox LXC container, Docker 29. |
 | CPU and memory | Running: 1 core and 256 MB are plenty (the game server uses about 60 MB). Building: 4 cores and 4 GB of memory recommended; the first build compiles ioquake3 three times (browser client, server, Goliath) and takes several minutes. |
 | Disk | About 700 MB for the image, plus your game data (the full game is about 480 MB, an optional texture pack a few hundred MB more). The first build needs several GB for its build cache. |
-| Network | One TCP port (8080 by default) on your LAN. Building needs internet access (base images, the ioquake3 and Goliath sources); running does not. |
+| Network | One TCP port (27960 by default, the classic Quake III port) on your LAN. Building needs internet access (base images, the ioquake3 and Goliath sources); running does not. |
 
 ### The players
 
@@ -89,7 +89,7 @@ cd quakejs-rootless-gold
 docker compose up -d --build
 ```
 
-When the build is done, open `http://<server>:8080`, read and accept the
+When the build is done, open `http://<server>:27960`, read and accept the
 licence, and play. Everybody on your network can join the same way.
 
 To play Goliath instead, with the demo maps:
@@ -128,7 +128,7 @@ FS_GAME=goliath docker compose up -d
 4. **Pick the port and the game** in a `.env` file next to `docker-compose.yml`:
 
    ```bash
-   QUAKE_PORT=8080      # the port players open in the browser
+   QUAKE_PORT=27960     # the port players open in the browser
    FS_GAME=baseq3       # baseq3, goliath, or one of your mod folders
    ```
 
@@ -147,7 +147,7 @@ FS_GAME=goliath docker compose up -d
 Without compose:
 
 ```bash
-docker run -d --name quakejs -p 8080:8080 \
+docker run -d --name quakejs -p 27960:8080 \
   -v /srv/quake3:/data:ro -v "$PWD/config":/etc/quakejs:ro \
   -e FS_GAME=baseq3 quakejs-rootless-gold
 ```
@@ -203,11 +203,11 @@ Slow computers: untick detail and shadows.
 | | |
 |---|---|
 | `FS_GAME` | the game to run: `baseq3` (default), `goliath`, or a folder under `/data` |
-| `QUAKE_PORT` | (compose only) the host port, default 8080 |
+| `QUAKE_PORT` | (compose only) the host port, default 27960 |
 | `/data` | your game data, read-only; without `baseq3/pak0.pk3` the container runs the demo |
 | `/etc/quakejs/server.cfg` | server settings for `baseq3` |
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
-| Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws` |
+| Port 8080 | the only port inside the container: web page, game data, and the game's WebSocket at `/ws`. It is above 1024 because the server runs without root; the host port in front of it is `QUAKE_PORT`. |
 
 Notes on the server settings:
 
