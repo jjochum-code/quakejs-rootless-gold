@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="robots" content="noindex">
+		<title>Party – QuakeJS Rootless Gold</title>
+		<link rel="icon" href="../favicon.ico">
+		<link rel="stylesheet" href="party.css">
+		<script type="module" src="party.js"></script>
+	</head>
+	<body>
+		<aside>
+			<h1 id="hostname">Quake III Arena</h1>
+			<div id="qr"></div>
+			<p class="join">Scan or open<br><strong id="address"></strong></p>
+		</aside>
+		<main>
+			<header>
+				<div><span class="label">Map</span><strong id="map">–</strong></div>
+				<div><span class="label" id="clock-label">Time left</span><strong id="clock">–</strong></div>
+				<div><span class="label">Next</span><strong id="next">–</strong></div>
+			</header>
+			<section>
+				<h2>Scores <span id="limit"></span></h2>
+				<ol id="scores"></ol>
+			</section>
+			<section>
+				<h2>Frags</h2>
+				<ul id="kills"></ul>
+			</section>
+			<p id="message"></p>
+		</main>
+	</body>
+</html>

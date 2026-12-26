@@ -54,29 +54,42 @@ function rconPassword() {
 	return found || process.env.RCON_PASSWORD || '';
 }
 
-// One rcon command. The game server answers in one or more packets of at most
-// about 1 KB; the answer is complete when no more come for a moment.
-function rcon(command) {
+// Sends one connectionless packet to the game server and gathers the answer,
+// which may come in several packets (rcon sends at most about 1 KB in each);
+// it is complete when no more come for a moment. The game server allows each
+// address about one request a second, so this service asks from addresses of
+// its own, which no player is given (the bridge counts up from 127.0.0.1).
+function ask(request, answer, from) {
 	return new Promise((resolve, reject) => {
-		const pw = rconPassword();
-		if (!pw) return reject(new Error('The game server has no rcon password.'));
-		// The game server takes the password up to the first space, quotes and all.
-		if (/[\s"]/.test(pw)) return reject(new Error('The rcon password must not contain spaces or quotes.'));
 		const socket = dgram.createSocket('udp4');
 		let text = '';
 		let quiet;
-		const done = () => { socket.close(); resolve(text); };
-		const timeout = setTimeout(() => { socket.close(); text ? resolve(text) : reject(new Error('The game server is not answering.')); }, 2000);
+		const finish = (error) => {
+			clearTimeout(timeout);
+			clearTimeout(quiet);
+			try { socket.close(); } catch { /* closed already */ }
+			error && !text ? reject(error) : resolve(text);
+		};
+		const timeout = setTimeout(() => finish(new Error('The game server is not answering.')), 2000);
 		socket.on('message', (packet) => {
 			const s = packet.toString('latin1');
-			if (!s.startsWith('\xff\xff\xff\xffprint\n')) return;
-			text += s.slice(10);
+			if (!s.startsWith('\xff\xff\xff\xff' + answer)) return;
+			text += s.slice(4 + answer.length);
 			clearTimeout(quiet);
-			quiet = setTimeout(() => { clearTimeout(timeout); done(); }, 150);
+			quiet = setTimeout(finish, 150);
 		});
-		socket.on('error', (e) => { clearTimeout(timeout); socket.close(); reject(e); });
-		socket.send(Buffer.from(`\xff\xff\xff\xffrcon ${pw} ${command}`, 'latin1'), GAME_PORT, '127.0.0.1');
+		socket.on('error', finish);
+		socket.bind(0, from, () => socket.send(Buffer.from('\xff\xff\xff\xff' + request, 'latin1'), GAME_PORT, '127.0.0.1'));
 	});
+}
+
+// One rcon command.
+function rcon(command) {
+	const pw = rconPassword();
+	if (!pw) return Promise.reject(new Error('The game server has no rcon password.'));
+	// The game server takes the password up to the first space, quotes and all.
+	if (/[\s"]/.test(pw)) return Promise.reject(new Error('The rcon password must not contain spaces or quotes.'));
+	return ask(`rcon ${pw} ${command}`, 'print\n', '127.255.255.253');
 }
 
 const plain = (s) => s.replace(/\^[^^]/g, '');
@@ -188,6 +201,119 @@ async function state() {
 	return { game, games: games(), map: status.map, maps: maps(game), players: status.players, bots: BOTS };
 }
 
+// The party page: what a big screen shows everybody, without a login. Nothing
+// here is more than the game shows its players anyway. The game server is
+// asked at most every two seconds, however many screens show the page.
+const LOG = 'games.log';  // the game's log, which the entrypoint turns on
+const WEAPONS = {
+	GAUNTLET: 'Gauntlet', MACHINEGUN: 'Machinegun', SHOTGUN: 'Shotgun', GRENADE: 'Grenade',
+	GRENADE_SPLASH: 'Grenade', ROCKET: 'Rocket', ROCKET_SPLASH: 'Rocket', PLASMA: 'Plasma',
+	PLASMA_SPLASH: 'Plasma', RAILGUN: 'Railgun', LIGHTNING: 'Lightning', BFG: 'BFG', BFG_SPLASH: 'BFG',
+	TELEFRAG: 'Telefrag', WATER: 'drowned', SLIME: 'slime', LAVA: 'lava', CRUSH: 'crushed',
+	FALLING: 'fell', SUICIDE: 'suicide', TARGET_LASER: 'laser', TRIGGER_HURT: 'wrong place',
+};
+const party = { at: 0, pending: null, state: null };
+const log = { count: 0, game: '', offset: 0, rest: '', kills: [], mapStart: 0, ended: false, next: '', nextFor: '' };
+
+const info = (text) => {
+	const fields = text.split('\\');
+	const out = {};
+	for (let i = 1; i + 1 < fields.length; i += 2) out[fields[i].toLowerCase()] = fields[i + 1];
+	return out;
+};
+
+// Reads what the game logged since last time: kills, and when the map began.
+function readLog(game) {
+	// With the demo the game writes into demoq3, its base game.
+	let file, stat;
+	for (const dir of game === 'baseq3' ? ['baseq3', 'demoq3'] : [game]) {
+		try { stat = fs.statSync(path.join(BASE, dir, LOG)); file = path.join(BASE, dir, LOG); break; } catch { /* next */ }
+	}
+	if (!file) return;
+	if (log.game !== game || stat.size < log.offset) {
+		// Another game, or a new log: start near its end, since only the latest map matters.
+		Object.assign(log, { game, offset: Math.max(0, stat.size - 262144), rest: '', kills: [], mapStart: 0, ended: false });
+	}
+	if (stat.size === log.offset) return;
+	const live = log.mapStart !== 0;
+	const fd = fs.openSync(file, 'r');
+	const buffer = Buffer.alloc(Math.min(stat.size - log.offset, 1048576));
+	fs.readSync(fd, buffer, 0, buffer.length, log.offset);
+	fs.closeSync(fd);
+	log.offset += buffer.length;
+	const lines = (log.rest + buffer.toString('latin1')).split('\n');
+	log.rest = lines.pop();
+	// Lines read live happened just now; older ones when the file last changed.
+	const when = live ? Date.now() : stat.mtimeMs;
+	for (const line of lines) {
+		const m = line.match(/^\s*(\d+):(\d\d) (\w+): ?(.*)$/);
+		if (!m) continue;
+		const seconds = +m[1] * 60 + +m[2];
+		if (m[3] === 'InitGame') {
+			Object.assign(log, { kills: [], ended: false });
+		} else if (m[3] === 'Exit') {
+			log.ended = true;
+		} else if (m[3] === 'Kill') {
+			const k = m[4].match(/^\d+ \d+ \d+: (.*) killed (.*) by MOD_(\w+)$/);
+			if (k) {
+				log.kills.push({ id: ++log.count, killer: k[1] === '<world>' ? '' : plain(k[1]), victim: plain(k[2]), weapon: WEAPONS[k[3]] || k[3].toLowerCase(), at: when });
+				if (log.kills.length > 8) log.kills.shift();
+			}
+		}
+		log.mapStart = when - seconds * 1000;
+	}
+}
+
+// A cvar's value. "cvarlist <name>" only lists; asking for a name by itself
+// would say it in the game's chat if no such cvar exists.
+async function cvar(name) {
+	if (!/^[\w-]+$/.test(name)) return '';
+	const m = (await rcon(`cvarlist ${name}`)).match(new RegExp(`^[A-Z? ]* ${name} "(.*)"$`, 'mi'));
+	return m ? plain(m[1]) : '';
+}
+
+// The map the rotation goes to next: "nextmap" holds "vstr d2", d2 holds "map q3dm7 ; …".
+async function nextMap() {
+	let next = await cvar('nextmap');
+	// After a map change by hand the game server sets "map_restart 0"; at the
+	// end of the map the game then starts the rotation again from d1, if any.
+	if (/^map_restart\b/.test(next)) next = (await cvar('d1')) ? 'vstr d1' : '';
+	const v = next.match(/^vstr\s+([\w-]+)/);
+	if (v) next = await cvar(v[1]);
+	return (next.match(/\bmap\s+([\w-]+)/) || [])[1] || '';
+}
+
+async function partyState() {
+	if (party.state && Date.now() - party.at < 2000) return party.state;
+	party.pending ??= (async () => {
+		try {
+			const game = readState('game') || 'baseq3';
+			const lines = (await ask('getstatus', 'statusResponse\n', '127.255.255.252')).split('\n');
+			const cvars = info(lines[0]);
+			const players = lines.slice(1).map((line) => line.match(/^(-?\d+) (\d+) "(.*)"$/)).filter(Boolean)
+				.map((m) => ({ name: plain(m[3]), score: +m[1], ping: +m[2] }))
+				.sort((x, y) => y.score - x.score);
+			readLog(game);
+			if (log.nextFor !== cvars.mapname) {
+				log.next = await nextMap().catch(() => null);
+				if (log.next !== null) log.nextFor = cvars.mapname;
+			}
+			const limit = +cvars.timelimit * 60;
+			const left = limit && log.mapStart && !log.ended ? Math.max(0, Math.round(limit - (Date.now() - log.mapStart) / 1000)) : null;
+			party.state = {
+				hostname: plain(cvars.sv_hostname || ''), game, map: cvars.mapname || '', next: log.next || '',
+				timeLeft: left, ended: log.ended, fraglimit: +cvars.fraglimit || 0, players,
+				kills: log.kills.map((k) => ({ ...k, at: undefined, ago: Math.round((Date.now() - k.at) / 1000) })).reverse(),
+			};
+			party.at = Date.now();
+			return party.state;
+		} finally {
+			party.pending = null;
+		}
+	})();
+	return party.pending;
+}
+
 const actions = {
 	async kick({ num }) {
 		if (!Number.isInteger(num) || num < 0 || num > 63) throw new Error('No such player.');
@@ -196,7 +322,12 @@ const actions = {
 	async map({ map }) {
 		const game = readState('game') || 'baseq3';
 		if (!name.test(map || '') || !maps(game).includes(map)) throw new Error('No such map.');
+		// Loading a map resets the rotation's "nextmap": keep it, so the
+		// rotation goes on where it was when this map ends.
+		const next = await cvar('nextmap').catch(() => '');
 		await rcon(`map ${map}`);
+		if (next && !/^map_restart\b/.test(next) && !/["\\]/.test(next)) await rcon(`set nextmap "${next}"`);
+		log.nextFor = '';
 	},
 	async addbot({ bot, skill }) {
 		if (!name.test(bot || '')) throw new Error('A bot name has letters and digits only.');
@@ -215,6 +346,7 @@ const server = http.createServer(async (req, res) => {
 	const url = req.url.split('?')[0];
 	const addr = req.headers['x-real-ip'] || req.socket.remoteAddress;
 	try {
+		if (url === '/party/api/state' && req.method === 'GET') return send(res, 200, await partyState());
 		if (!password) return send(res, 503, { error: 'The admin page is off: no admin password is set.' });
 		if (req.method === 'POST') {
 			// Only this page may send commands: browsers send Origin with every POST from a script.

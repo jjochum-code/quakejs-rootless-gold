@@ -14,7 +14,7 @@ client as WebAssembly, the game server as a native Linux program.
 
 | | |
 |---|---|
-| ![The join page: the licence, graphics checkboxes, an optional texture pack, and playing now or downloading for later](docs/screenshots/join-page.jpg) | ![Bid For Power, the Dragon Ball mod, in the browser](docs/screenshots/bid-for-power.jpg) |
+| ![The join page with your own copy: graphics checkboxes, an optional texture pack, and playing now or downloading for later](docs/screenshots/join-page.jpg) | ![Bid For Power, the Dragon Ball mod, in the browser](docs/screenshots/bid-for-power.jpg) |
 | The join page, with graphics choices for each device | Mods: Bid For Power in the browser |
 | ![The Goliath mode that comes with the image](docs/screenshots/goliath.jpg) | |
 | Goliath, a game mode that comes with the image | |
@@ -28,6 +28,7 @@ client as WebAssembly, the game server as a native Linux program.
 - [Mods](#mods)
 - [Graphics on the join page](#graphics-on-the-join-page)
 - [Admin page](#admin-page)
+- [Party page](#party-page)
 - [Configuration reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Security](#security)
@@ -54,6 +55,7 @@ which Gold is forked from:
 | Player settings | one set for everything | one set for everything | **one set per mod**, with defaults for each mod |
 | Built-in game mode | – | – | **[Goliath](https://github.com/jjochum-code/q3-goliath)**: one player is a giant, everybody else hunts him; works with the demo too |
 | Graphics | fixed | fixed | **checkboxes on the join page**, kept per device: detail, sun shadows, HDR, relief, ambient occlusion, texture upscaling |
+| Party page | – | – | **`/party/`** for a big screen: a QR code to join, scores, the latest frags, time left and the next map |
 | Admin page | – | – | **`/admin/`**: players and bots with kick, map change, add bots, switch the mod without restarting the container |
 | Game data in the browser | – | – | **kept between visits**: the full game downloads once, then starts in seconds; it can be fetched ahead, to play later |
 | Texture packs | – | – | each `.pk3` in `/data/optional/` becomes a checkbox with its download size |
@@ -219,7 +221,7 @@ server from a browser, without the game:
 | | |
 |---|---|
 | Players | everyone on the server, bots marked, with score and ping; **Kick** drops a player or a bot |
-| Map | every map in the running game's paks; **Change map** loads it at once |
+| Map | every map in the running game's paks; **Change map** loads it at once. The rotation goes on afterwards where it was (Quake III itself would start the same map again). |
 | Bots | **Add bot** with a name (the list suggests Quake III's own) and a skill from 1 to 5 |
 | Mod | every game the server has, except those in `HIDE_GAMES`; **Switch mod** starts the game server again with it. Everybody playing is dropped and reloads the game page. The container keeps running; when it starts again, it plays `FS_GAME`. |
 
@@ -241,6 +243,24 @@ The page sends its commands by rcon. If the game's settings set an
 every start that only the page knows. An `rconpassword` must not contain
 spaces or quotes: the game server cannot read those.
 
+## Party page
+
+`http://<server>:27960/party/` is made for a projector or a TV across the
+room. It needs no login and shows nothing the game does not show its players:
+
+| | |
+|---|---|
+| Join | a QR code and the address of the game page, taken from the address the party page was opened at: open it with the address your guests should use |
+| Scores | the players, best first, and the frag limit |
+| Frags | the latest eight, with the weapon |
+| Clock | the map, the time left on it, and the next map in the rotation |
+
+![The party page: a QR code to join, the scores and the latest frags](docs/screenshots/party.jpg)
+
+The admin page links to it. Frags and the clock come from the game's log,
+which the container keeps in `games.log` in the game's directory; a mod that
+writes no log of its own shows the scores only.
+
 ## Configuration reference
 
 | | |
@@ -248,6 +268,7 @@ spaces or quotes: the game server cannot read those.
 | `FS_GAME` | the game to run: `baseq3` (default), `goliath`, or a folder under `/data` |
 | `QUAKE_PORT` | (compose only) the host port, default 27960 |
 | `/data` | your game data, read-only; without `baseq3/pak0.pk3` the container runs the demo |
+| `/data/eula.txt` | the licence that came with your copy, as text; the join page shows it and players agree to it. Without it the page says whose game data it is and shows no licence. |
 | `/etc/quakejs/server.cfg` | server settings for `baseq3` |
 | `/etc/quakejs/<game>.cfg` | server settings for that game, used instead of `server.cfg` |
 | `/etc/quakejs/admin-password` | turns on the admin page: its password, on the first line |

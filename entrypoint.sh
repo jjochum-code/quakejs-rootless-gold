@@ -158,8 +158,9 @@ server() {
         if [ "$game" != baseq3 ]; then
             game_args+=(+set fs_game "$game")
         fi
-        # The game's log goes to standard output already, so it needs no log file.
-        ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log '""' \
+        # The game's log, which goes to standard output too, is also kept in a
+        # file for the party page: kills, and when each map began.
+        ioq3ded +set dedicated 1 +set net_ip 127.0.0.1 +set g_log games.log +set g_logsync 1 \
             +set fs_basepath /quakejs/base +set fs_homepath /quakejs/base \
             +set rconpassword "$RCON_PASSWORD" "${game_args[@]}" +exec server.cfg &
         pid=$!

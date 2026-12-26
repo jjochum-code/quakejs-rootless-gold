@@ -1,0 +1,82 @@
+/* Made for a big screen across the room: large, high contrast, no scrolling. */
+html, body {
+	margin: 0;
+	height: 100%;
+	background: #000;
+	color: #ddd;
+	font: 2.2vmin/1.35 sans-serif;
+	overflow: hidden;
+}
+
+body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+	gap: 3vmin;
+	padding: 3vmin;
+	box-sizing: border-box;
+}
+
+aside {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	gap: 2vmin;
+}
+
+h1 { color: #e33; font-size: 3.6vmin; margin: 0; }
+#qr { width: 100%; max-width: 46vmin; }
+#qr svg { display: block; width: 100%; height: auto; }
+.join { margin: 0; font-size: 2.6vmin; }
+.join strong { color: #fff; font-size: 3vmin; word-break: break-all; }
+
+main {
+	display: grid;
+	grid-template-rows: auto 1fr auto;
+	grid-template-columns: 1fr 1fr;
+	gap: 2vmin 3vmin;
+	min-height: 0;
+}
+
+header {
+	grid-column: 1 / -1;
+	display: flex;
+	gap: 4vmin;
+	border-bottom: 1px solid #333;
+	padding-bottom: 1.5vmin;
+}
+
+header div { display: flex; flex-direction: column; }
+.label { color: #888; font-size: 1.8vmin; text-transform: uppercase; letter-spacing: 0.1em; }
+header strong { color: #fff; font-size: 4.5vmin; font-variant-numeric: tabular-nums; }
+#clock.soon { color: #f44; }
+
+section { min-height: 0; overflow: hidden; }
+h2 { color: #aaa; font-size: 2.2vmin; font-weight: normal; margin: 0 0 1vmin; text-transform: uppercase; letter-spacing: 0.1em; }
+#limit { color: #666; }
+
+ol, ul { list-style: none; margin: 0; padding: 0; }
+
+#scores li {
+	display: flex;
+	justify-content: space-between;
+	gap: 1em;
+	padding: 0.5vmin 0;
+	font-size: 3vmin;
+	border-bottom: 1px solid #222;
+}
+
+#scores li:first-child { color: #fc3; font-weight: bold; }
+#scores .score { font-variant-numeric: tabular-nums; }
+#scores .name, #kills .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#kills li { padding: 0.6vmin 0; font-size: 2.4vmin; border-bottom: 1px solid #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#kills .killer { color: #fff; }
+#kills .weapon { color: #e88; }
+#kills .victim { color: #bbb; }
+#kills li.new { animation: flash 1.5s ease-out; }
+
+@keyframes flash { from { background: #522; } to { background: transparent; } }
+
+#message { grid-column: 1 / -1; margin: 0; color: #f66; min-height: 1.4em; }
